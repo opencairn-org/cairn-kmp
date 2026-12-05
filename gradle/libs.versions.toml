@@ -1,9 +1,9 @@
 # Single source of versions. Policy: the latest release of everything; Renovate keeps it that way.
 # Kotlin, Metro and the Compose plugin are bumped together (compiler-plugin compatibility).
 [versions]
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 agp = "9.5.3"
-compose = "1.12.2"
+compose = "1.13.0"
 metro = "1.6.0"
 sqldelight = "2.4.1"
 ktor = "3.6.2"
