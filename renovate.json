@@ -7,6 +7,7 @@
     "customManagers:makefileVersions",
     "customManagers:githubActionsVersions"
   ],
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
   "automerge": true,
   "platformAutomerge": false,
   "lockFileMaintenance": { "enabled": true },
@@ -27,10 +28,9 @@
       "groupName": "gradle dependencies (non-major)"
     },
     {
-      "description": "Majors change APIs; review by hand.",
+      "description": "Majors change APIs: a red check means the code needs a migration.",
       "matchManagers": ["gradle"],
       "matchUpdateTypes": ["major"],
-      "automerge": false,
       "addLabels": ["needs-migration"]
     },
     {
