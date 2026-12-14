@@ -2,7 +2,6 @@
 name: ios
 on:
   pull_request:
-    paths: ["**/*.kt", "**/*.kts", "gradle/**", "proto/**", "app/ios/**", ".github/workflows/ios.yml"]
   push:
     branches: [main]
   workflow_dispatch:
@@ -12,7 +11,31 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # main requires framework, so it has to report on every pull request: a path filter
+  # on the trigger would leave the others waiting for it. A skipped job counts as
+  # passed; when this one fails, framework runs.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the merge commit and the base it is compared with
+      - id: diff
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- '*.kt' '*.kts' gradle proto app/ios .github/workflows/ios.yml; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   framework:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
