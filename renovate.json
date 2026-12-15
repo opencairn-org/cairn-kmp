@@ -9,7 +9,6 @@
   ],
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "automerge": true,
-  "platformAutomerge": false,
   "lockFileMaintenance": { "enabled": true },
   "labels": ["dependencies"],
   "rebaseWhen": "behind-base-branch",
