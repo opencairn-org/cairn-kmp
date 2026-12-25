@@ -7,7 +7,7 @@ GRADLE ?= ./gradlew
 GRADLE_FLAGS ?= --console=plain
 COVER_MIN ?= 40
 # renovate: datasource=github-releases depName=google/osv-scanner
-OSV_SCANNER_VERSION ?= v2.8.0
+OSV_SCANNER_VERSION ?= v2.8.1
 # renovate: datasource=github-releases depName=fleetlint/fleetlint
 FLEETLINT_VERSION ?= v0.11.1
 PROTO_REF := $(shell cat PROTO_VERSION 2>/dev/null)
