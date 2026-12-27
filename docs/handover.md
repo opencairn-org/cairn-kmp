@@ -133,7 +133,7 @@ signed-in side approves on `/oauth/device` (browser, session or PAT) or through
 expire after 10 minutes, are single use and unique among live codes; the request and
 verification endpoints are rate-limited per client address.
 
-## H7. Recording in the app: laps and multisport on upload — done on core's branch, not tagged
+## H7. Recording in the app: laps and multisport on upload — done (core `v0.8.0`)
 
 The app records activities (Android) and uploads them as one FIT file through
 `PresignActivityUpload` and `UploadActivity` (scope `activities:write`), or through
@@ -142,15 +142,11 @@ parser reads what the file holds: laps, pauses (moving time), the sport of every
 time zone, and one activity per session, linked as a multisport event. The transitions of a
 triathlon are activities of the new type `ACTIVITY_TYPE_TRANSITION`.
 
-On core's branch `feat/upload-laps-multisport` (planned as `v0.8.0`): `Activity.multisport`
-(`MultisportRef`: group, leg index, leg count), `ActivityService.ListMultisportLegs`,
-`UploadActivityResponse.activity_ids`, the `multisport_*` fields of `ActivitySourcePayload`,
-and a summary-only activity from a FIT session without records (recorded without a position).
-
-State of the vendored contract: `proto/cairn/v1/activity.proto` is a copy of that branch and
-carries a `DRAFT(handover H7)` note, so `make proto-check` reports it instead of comparing it
-with the tag in `PROTO_VERSION`. When `v0.8.0` exists: `make proto-sync V=v0.8.0`, which
-removes the note.
+Released with core `v0.8.0`: `Activity.multisport` (`MultisportRef`: group, leg index, leg
+count), `ActivityService.ListMultisportLegs`, `UploadActivityResponse.activity_ids`, the
+`multisport_*` fields of `ActivitySourcePayload`, and a summary-only activity from a FIT
+session without records (recorded without a position). The vendored protos are those of
+`v0.8.0` (`PROTO_VERSION`).
 
 What the app does against an older core: recording and single-sport upload work from `v0.6.0`
 (the file becomes one activity; laps are dropped by cores before `v0.8.0`). Multisport is

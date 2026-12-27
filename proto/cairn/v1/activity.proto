@@ -13,12 +13,6 @@
 // sources for comparison.
 syntax = "proto3";
 
-// DRAFT(handover H7): this file is ahead of the tag in PROTO_VERSION. The multisport additions
-// (ACTIVITY_TYPE_TRANSITION, MultisportRef, Activity.multisport, the multisport_* fields of
-// ActivitySourcePayload, ListMultisportLegs, UploadActivityResponse.activity_ids) are on
-// cairn-core's branch feat/upload-laps-multisport and ship with core v0.8.0. When that tag
-// exists, run `make proto-sync V=v0.8.0`; that removes this note.
-
 package cairn.v1;
 
 import "google/protobuf/duration.proto";
