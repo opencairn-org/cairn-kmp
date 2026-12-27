@@ -273,4 +273,6 @@
     <string name="settings_updates">Updates</string>
     <string name="settings_update_check">Nach neuen Versionen suchen</string>
     <string name="settings_update_check_hint">Fragt einmal täglich die Release-Seite des Projekts auf GitHub ab. Über dich oder deinen Server wird dabei nichts gesendet.</string>
+    <string name="multisport_badge">Multisport</string>
+    <string name="multisport_leg_of">Abschnitt %1$d von %2$d</string>
 </resources>

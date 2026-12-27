@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -94,6 +95,13 @@ class ActivityDetailViewModel(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityDetailUiState())
 
+    /** The multisport event this activity is a leg of, in order; empty for any other activity. */
+    val legs: StateFlow<List<Activity>> =
+        repo
+            .observeMultisportLegs(id)
+            .map { it.value.orEmpty() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     init {
         refresh()
         // The stream is fetched once the activity row says which source holds it and the cache has none.
@@ -122,6 +130,8 @@ class ActivityDetailViewModel(
                 listOf(repo.refreshBestEfforts(id), repo.refreshAttachments(id), insightsRepo.refreshInsights(id))
                     .mapNotNull { it.exceptionOrNull() }
                     .filterNot { it is AppError.Unimplemented }
+            // Only a server that knows multisport marks an activity as a leg, so only then is it asked.
+            if (activity.first().value?.multisport != null) repo.refreshMultisportLegs(id)
             val failure = main.exceptionOrNull() ?: extras.firstOrNull()
             status.update { it.copy(refreshing = false, error = failure?.userMessage()) }
         }

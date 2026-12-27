@@ -276,4 +276,6 @@
     <string name="settings_updates">Updates</string>
     <string name="settings_update_check">Look for new versions</string>
     <string name="settings_update_check_hint">Asks the project's release page on GitHub once a day. Nothing about you or your server is sent.</string>
+    <string name="multisport_badge">Multisport</string>
+    <string name="multisport_leg_of">Leg %1$d of %2$d</string>
 </resources>

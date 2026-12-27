@@ -26,6 +26,9 @@ enum class ActivityType(
     TENNIS("tennis"),
     ELLIPTICAL("elliptical"),
     WHEELCHAIR("wheelchair"),
+
+    /** The change-over between two legs of a multisport event; exists only inside one. */
+    TRANSITION("transition"),
     ;
 
     /** Pace (min/km) is the natural speed unit for these; the rest show km/h. */
@@ -73,6 +76,14 @@ data class ActivitySourceInfo(
     val hasStream: Boolean,
 )
 
+/** Where an activity sits inside a multisport event (one activity per leg, transitions included). */
+data class MultisportLeg(
+    val group: String,
+    /** 1-based. */
+    val index: Int,
+    val count: Int,
+)
+
 data class Activity(
     val id: String,
     val type: ActivityType,
@@ -104,6 +115,8 @@ data class Activity(
     val primaryStreamSourceId: String,
     val sources: List<ActivitySourceInfo>,
     val updatedAt: Instant?,
+    /** Set on the legs of a multisport event; null on every other activity. */
+    val multisport: MultisportLeg? = null,
 ) {
     val displayTitle: String get() = title.ifBlank { "${type.wire.replaceFirstChar { it.uppercase() }} activity" }
 

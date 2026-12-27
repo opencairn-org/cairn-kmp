@@ -11,6 +11,8 @@ import cairn.v1.ListAttachmentsRequest
 import cairn.v1.ListAttachmentsResponse
 import cairn.v1.ListBestEffortsRequest
 import cairn.v1.ListBestEffortsResponse
+import cairn.v1.ListMultisportLegsRequest
+import cairn.v1.ListMultisportLegsResponse
 import cairn.v1.PageRequest
 import cairn.v1.SearchActivitiesRequest
 import cairn.v1.SearchActivitiesResponse
@@ -197,6 +199,26 @@ class ActivityRepositoryImpl(
                     .ListBestEfforts()
                     .execute(request)
             putSnapshot("best-efforts:$activityId", response.encode())
+        }
+
+    override fun observeMultisportLegs(activityId: String): Flow<Cached<List<Activity>>> =
+        snapshot("legs:$activityId") { bytes ->
+            ListMultisportLegsResponse.ADAPTER
+                .decode(bytes)
+                .legs
+                .map { it.toDomain() }
+        }
+
+    override suspend fun refreshMultisportLegs(activityId: String): Result<Unit> =
+        apiResult {
+            val request = ListMultisportLegsRequest(activity_id = activityId)
+            val response =
+                scope
+                    .api()
+                    .activities
+                    .ListMultisportLegs()
+                    .execute(request)
+            putSnapshot("legs:$activityId", response.encode())
         }
 
     override fun observeAttachments(activityId: String): Flow<Cached<List<Attachment>>> =
