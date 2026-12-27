@@ -9,6 +9,7 @@ import org.opencairn.cairn.core.domain.model.ActivityType
 import org.opencairn.cairn.core.domain.model.GearSetBy
 import org.opencairn.cairn.core.domain.model.Meters
 import org.opencairn.cairn.core.domain.model.MetersPerSecond
+import org.opencairn.cairn.core.domain.model.MultisportLeg
 import org.opencairn.cairn.core.domain.model.Privacy
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
@@ -47,6 +48,7 @@ fun ProtoType.toDomain(): ActivityType =
         ProtoType.ACTIVITY_TYPE_TENNIS -> ActivityType.TENNIS
         ProtoType.ACTIVITY_TYPE_ELLIPTICAL -> ActivityType.ELLIPTICAL
         ProtoType.ACTIVITY_TYPE_WHEELCHAIR -> ActivityType.WHEELCHAIR
+        ProtoType.ACTIVITY_TYPE_TRANSITION -> ActivityType.TRANSITION
         ProtoType.ACTIVITY_TYPE_UNSPECIFIED -> ActivityType.UNSPECIFIED
     }
 
@@ -107,6 +109,7 @@ fun cairn.v1.Activity.toDomain(): Activity =
         gearName = gear_name.ifBlank { null },
         gearSetBy = gear_set_by.toDomain(),
         gearUnset = gear_unset,
+        multisport = multisport?.let { MultisportLeg(it.group, it.leg_index, it.leg_count) },
         privacy = privacy.toDomain(),
         startPlace = start_place,
         startLat = start_lat,

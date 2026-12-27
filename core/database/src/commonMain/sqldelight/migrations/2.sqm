@@ -1,0 +1,40 @@
+-- 2 → 3: activities recorded on this device, kept until the server has them.
+CREATE TABLE recording (
+  id TEXT NOT NULL PRIMARY KEY,
+  account TEXT NOT NULL,
+  -- 'active' while recording; 'finished' from the finish until the server confirmed the upload.
+  status TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  -- The sports still planned after the current one (a preset), as wire names, next first.
+  plan TEXT NOT NULL,
+  -- Set at the finish: the activity file exactly as it is uploaded, and what the list shows.
+  fit BLOB,
+  sports TEXT NOT NULL DEFAULT '',
+  distance_m REAL NOT NULL DEFAULT 0,
+  timer_ms INTEGER NOT NULL DEFAULT 0,
+  -- Why the last upload attempt failed (UploadFailure), null before the first attempt.
+  failure TEXT
+);
+
+-- What the user did: start, pause, resume, lap, next sport, finish.
+CREATE TABLE recording_event (
+  recording_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  time_ms INTEGER NOT NULL,
+  sport TEXT,
+  PRIMARY KEY (recording_id, seq)
+);
+
+-- The kept position fixes; distance_m is the distance covered since the start.
+CREATE TABLE recording_point (
+  recording_id TEXT NOT NULL,
+  time_ms INTEGER NOT NULL,
+  latitude REAL NOT NULL,
+  longitude REAL NOT NULL,
+  altitude_m REAL,
+  speed_mps REAL,
+  accuracy_m REAL,
+  distance_m REAL NOT NULL,
+  PRIMARY KEY (recording_id, time_ms)
+);

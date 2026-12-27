@@ -119,6 +119,7 @@ cairn-kmp/
 │   ├── activitydetail/          # detail, map, streams, similar, manage (read parts), photos
 │   ├── heatmap/
 │   ├── analysis/                # CTL/ATL/TSB
+│   ├── record/                  # record an activity with the device (Android), pending uploads
 │   ├── stats/                   # stats, records, best-effort history
 │   ├── segments/
 │   ├── social/                  # following feed, clubs, profiles, projected + shared views
@@ -194,6 +195,29 @@ Composable ─observes─▶ ViewModel ─calls─▶ UseCase ─▶ Repository 
   map etag), never the URL; feeds and grids request the `thumb` variant, the viewer `medium`,
   "save" the original; a URL past `expires_at` is re-requested through the RPC, not retried;
   signed URLs are never persisted in the database or logs (the cache stores bytes by key).
+
+### Recording an activity
+
+The one place where the app is the source of data instead of a cache of the server's.
+
+- `core/domain/recording`: `RecordingEngine` turns events (start, pause, resume, lap, next
+  sport, finish) and position fixes into distance, timers and the points worth keeping. It has
+  no clock and no platform: time comes in with every event and fix, so it runs the same in a
+  test, after a restart, and for a batch of fixes that arrives late.
+- `core/data/recording`: `ActivityRecorderImpl` writes events at once and points every few
+  seconds to SQLDelight (`recording`, `recording_event`, `recording_point`), restores a
+  recording after the process ended, turns a finished one into a FIT file (`FitWriter`, one
+  session per sport) and uploads it; the file stays in the database until the server confirmed
+  it. `RecorderPlatform` is the port for what only the device can do.
+- `app/android`: `AndroidRecorderPlatform` (the system's GPS provider, no Google Play
+  services) and `RecordingService`, a foreground service of type `location` that only keeps
+  the process alive and allowed to use the position.
+
+Battery rules the recorder follows: the position source is off while paused; while no screen
+shows the recording, fixes are requested in batches (`setMaxUpdateDelayMillis`) so the
+processor may sleep between deliveries, their time is taken from the fix and not from the
+clock at arrival, and nothing is published to the UI; no wake lock unless the user switches
+it on; the map is not in the composition when hidden and capped in frame rate when shown.
 
 ## 6. Authentication (industry practice for native public clients: RFC 8252)
 

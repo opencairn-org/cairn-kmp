@@ -38,12 +38,28 @@ class MigrationTest {
     }
 
     @Test
+    fun versionOneDatabaseGainsTheRecordingTables() {
+        val file = versionOneFile()
+        val db = CairnDb(DatabaseDriverFactory(file.parentFile).create(file.name))
+        val recordings = db.recordingQueries
+        assertNull(recordings.activeRecording().executeAsOneOrNull())
+        recordings.insertRecording("r1", "a", 1_000, "transition,ride")
+        recordings.insertEvent("r1", 0, "START", 1_000, "swim")
+        recordings.insertPoint("r1", 1_500, 47.0, 8.0, null, 1.2, 4.0, 0.0)
+        assertEquals("transition,ride", recordings.activeRecording().executeAsOne().plan)
+        assertEquals(1, recordings.pointsOf("r1").executeAsList().size)
+        recordings.finishRecording(byteArrayOf(1, 2), "swim", 12.5, 9_000, "r1")
+        assertNull(recordings.activeRecording().executeAsOneOrNull())
+        assertEquals(12.5, recordings.pendingRecordings("a").executeAsOne().distance_m)
+    }
+
+    @Test
     fun freshDatabaseIsCreatedAtTheCurrentVersion() {
         val dir = Files.createTempDirectory("cairn-fresh").toFile()
         val db = CairnDb(DatabaseDriverFactory(dir).create("cairn.db"))
         db.settingsQueries.put("k", "v")
         db.settingsQueries.remove("k")
         assertNull(db.settingsQueries.byKey("k").executeAsOneOrNull())
-        assertEquals(2L, CairnDb.Schema.version)
+        assertEquals(3L, CairnDb.Schema.version)
     }
 }

@@ -8,6 +8,46 @@ Before 1.0.0 a minor bump may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+Recording works with cairn-core 0.6.0 or later; multisport and laps on the server need
+cairn-core 0.8.0. Recording with the display off and its battery use are covered by tests of
+the recording logic, not yet by long recordings on phones: expect a patch release.
+
+Uploading recordings needs the permission `activities:write`, which the app did not ask for
+before. Whoever signed in with an earlier version signs in once more; the record tab says so and
+offers it. Until then recordings are kept on the phone.
+
+### Added
+
+- Record tab (Android): record an activity with the phone's satellite position. Choose the
+  sport, pause and resume, tap for a lap, and finish. Distance, time, pace or speed, the current
+  lap and the ascent are shown while recording, with a map of the track that can be put away.
+- Multisport: plan the sports of a recording (the triathlon is ready-made: swim, transition,
+  ride, transition, run) and move on with one tap, or pick the next sport at each change. Each
+  sport becomes its own activity on the server, linked to the others. Needs cairn-core 0.8.0 or
+  later; against an older server the switch is off.
+- Recording goes on with the display off, through a foreground service with a notification, and
+  works without a connection. A finished recording is uploaded as a FIT file at once, or when the
+  server can next be reached (on opening the app and when the connection returns); until the
+  server confirmed it, it stays on the phone, where it can be sent again, exported or discarded.
+  A recording survives the app being ended: it is picked up when the app is opened again.
+- Battery: the position source runs only while the timer runs. With the display off the system
+  collects the fixes and hands them over in batches, so the processor can sleep in between; no
+  wake lock is held. The map draws only while it shows, at a capped frame rate. For phones whose
+  recordings have gaps with the display off, the settings have "Keep the processor awake while
+  recording" (off by default).
+- Export a recording as a FIT file through the share sheet, during the recording or while it
+  waits for the upload.
+- Activities that are legs of a multisport event show the event's legs on their page, with a tap
+  to each, and a badge in the list (`ListMultisportLegs`). The new sport `transition` has an icon.
+
+### Changed
+
+- Sign-in asks for `activities:write` as well.
+- Android: new permissions for recording: exact and approximate location, foreground service
+  (location), notifications, and wake lock (used only with the setting above).
+
 ## [0.2.0] - 2026-11-20
 
 Live updates need a cairn-core that streams: releases up to 0.7.3 answer every server stream with
@@ -121,7 +161,8 @@ GitHub release page and desktop packages for Linux, Windows and macOS.
 - App shell: bottom navigation (Overview, Activities, Settings) on Navigation 3, settings with
   account and server information and sign-out.
 
-[Unreleased]: https://github.com/opencairn-org/cairn-kmp/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/opencairn-org/cairn-kmp/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/opencairn-org/cairn-kmp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/opencairn-org/cairn-kmp/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/opencairn-org/cairn-kmp/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/opencairn-org/cairn-kmp/compare/v0.1.0...v0.1.1

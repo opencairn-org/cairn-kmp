@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Skateboarding
 import androidx.compose.material.icons.filled.Snowboarding
 import androidx.compose.material.icons.filled.SportsTennis
 import androidx.compose.material.icons.filled.Surfing
+import androidx.compose.material.icons.filled.SyncAlt
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -80,6 +81,10 @@ fun ActivityType.icon(): ImageVector =
 
         ActivityType.TENNIS -> {
             Icons.Default.SportsTennis
+        }
+
+        ActivityType.TRANSITION -> {
+            Icons.Default.SyncAlt
         }
 
         ActivityType.WORKOUT, ActivityType.ELLIPTICAL, ActivityType.WHEELCHAIR, ActivityType.UNSPECIFIED -> {

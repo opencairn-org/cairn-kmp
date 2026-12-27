@@ -38,6 +38,7 @@ fun ActivityRow(
         SportIcon(a.type, Modifier.size(24.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(a.displayTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            a.multisport?.let { MultisportBadge(it) }
             val where = a.startPlace.ifBlank { a.timezone }
             Text(
                 "${dates.relative(a.startTime)} · $where",

@@ -1,6 +1,7 @@
 package org.opencairn.cairn.core.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import org.opencairn.cairn.core.domain.model.Activity
 import org.opencairn.cairn.core.domain.model.ActivityFilter
 import org.opencairn.cairn.core.domain.model.ActivitySearchPage
@@ -40,6 +41,14 @@ interface ActivityRepository {
     fun observeBestEfforts(activityId: String): Flow<Cached<List<BestEffort>>>
 
     suspend fun refreshBestEfforts(activityId: String): Result<Unit>
+
+    /**
+     * The legs of the multisport event [activityId] belongs to, in order, itself and the
+     * transitions included; empty when it is not part of one.
+     */
+    fun observeMultisportLegs(activityId: String): Flow<Cached<List<Activity>>> = flowOf(Cached(null, null))
+
+    suspend fun refreshMultisportLegs(activityId: String): Result<Unit> = Result.success(Unit)
 
     fun observeAttachments(activityId: String): Flow<Cached<List<Attachment>>>
 

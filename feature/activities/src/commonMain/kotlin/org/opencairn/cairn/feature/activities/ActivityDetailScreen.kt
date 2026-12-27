@@ -184,6 +184,12 @@ private fun DetailContent(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { Header(activity, dates) }
+            if (activity.multisport != null) {
+                item {
+                    val legs by viewModel.legs.collectAsStateWithLifecycle()
+                    MultisportLegs(activity, legs, formatters, actions.onOpenActivity)
+                }
+            }
             item { PrimaryStats(activity, formatters) }
             val stream = state.stream.value
             if (stream != null && stream.hasGps) {

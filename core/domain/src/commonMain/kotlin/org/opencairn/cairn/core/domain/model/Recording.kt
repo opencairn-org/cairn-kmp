@@ -1,0 +1,123 @@
+package org.opencairn.cairn.core.domain.model
+
+/**
+ * One position fix from the device. [timeMs] is epoch milliseconds on the same clock as the
+ * recording's events, and is the moment the fix was taken, not the moment it was delivered.
+ */
+data class LocationFix(
+    val timeMs: Long,
+    val latitude: Double,
+    val longitude: Double,
+    val altitudeM: Double? = null,
+    val speedMps: Double? = null,
+    val accuracyM: Double? = null,
+)
+
+enum class RecordingEventKind { START, PAUSE, RESUME, LAP, LEG, FINISH }
+
+/** What the user did, and when. [sport] is set on START and LEG. */
+data class RecordingEvent(
+    val kind: RecordingEventKind,
+    val timeMs: Long,
+    val sport: ActivityType? = null,
+)
+
+/** A fix that was kept, with the distance covered since the start of the recording. */
+data class RecordedPoint(
+    val fix: LocationFix,
+    val distanceM: Double,
+)
+
+data class RecordedLap(
+    val startMs: Long,
+    val endMs: Long,
+    val timerMs: Long,
+    val distanceM: Double,
+)
+
+/** One sport of a recording: a multisport recording has several, a transition being one of them. */
+data class RecordedLeg(
+    val sport: ActivityType,
+    val startMs: Long,
+    val endMs: Long,
+    val timerMs: Long,
+    val distanceM: Double,
+    val laps: List<RecordedLap>,
+)
+
+/** A finished (or so-far) recording, reduced to what the activity file holds. */
+data class RecordedActivity(
+    val legs: List<RecordedLeg>,
+    val points: List<RecordedPoint>,
+    /** The moments the timer started and stopped, in order; starts and stops alternate. */
+    val timer: List<TimerChange>,
+) {
+    val startMs: Long get() = legs.first().startMs
+    val endMs: Long get() = legs.last().endMs
+    val timerMs: Long get() = legs.sumOf { it.timerMs }
+    val distanceM: Double get() = legs.sumOf { it.distanceM }
+}
+
+data class TimerChange(
+    val timeMs: Long,
+    val running: Boolean,
+)
+
+enum class RecorderState { RECORDING, PAUSED }
+
+/** A timer that the screen can advance by itself: [at] needs no new value from the recorder. */
+data class TimerReading(
+    val accumulatedMs: Long,
+    val runningSinceMs: Long?,
+) {
+    fun at(nowMs: Long): Long = accumulatedMs + (runningSinceMs?.let { (nowMs - it).coerceAtLeast(0) } ?: 0)
+}
+
+/** The recording in progress, as the screen shows it. */
+data class LiveRecording(
+    val state: RecorderState,
+    val sport: ActivityType,
+    /** 1-based. */
+    val legIndex: Int,
+    /** 1-based within the leg. */
+    val lapIndex: Int,
+    val startedAtMs: Long,
+    val timer: TimerReading,
+    val legTimer: TimerReading,
+    val lapTimer: TimerReading,
+    val distanceM: Double,
+    val legDistanceM: Double,
+    val lapDistanceM: Double,
+    val ascentM: Double,
+    /** From the newest fix; null without one or while paused. */
+    val speedMps: Double?,
+    /** The newest fix, also while paused; null until the first one. */
+    val lastFix: LocationFix?,
+    /** The sports planned after the current leg (a preset such as triathlon), next first. */
+    val plan: List<ActivityType> = emptyList(),
+)
+
+/** A finished recording that core has not confirmed yet. */
+data class PendingRecording(
+    val id: String,
+    val startedAtMs: Long,
+    val sports: List<ActivityType>,
+    val distanceM: Double,
+    val timerMs: Long,
+    val failure: UploadFailure?,
+)
+
+/** Why the last upload attempt did not go through. */
+enum class UploadFailure {
+    /** No connection to the server; the upload is retried by itself. */
+    OFFLINE,
+
+    /** The sign-in does not include permission to upload; the user has to sign in again. */
+    NOT_ALLOWED,
+
+    /** The account's activity limit is reached. */
+    QUOTA,
+
+    /** The server refused the file or failed; retrying by hand may help. */
+    REJECTED,
+}

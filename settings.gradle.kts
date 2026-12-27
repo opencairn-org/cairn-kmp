@@ -48,6 +48,7 @@ include(
     ":feature:activities",
     ":feature:analysis",
     ":feature:account",
+    ":feature:record",
     ":app:shared",
     ":app:android",
     ":app:desktop",
