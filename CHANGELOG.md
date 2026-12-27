@@ -8,6 +8,12 @@ Before 1.0.0 a minor bump may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+Recording works with cairn-core 0.6.0 or later; multisport and laps on the server need
+cairn-core 0.8.0. Recording with the display off and its battery use are covered by tests of
+the recording logic, not yet by long recordings on phones: expect a patch release.
+
 Uploading recordings needs the permission `activities:write`, which the app did not ask for
 before. Whoever signed in with an earlier version signs in once more; the record tab says so and
 offers it. Until then recordings are kept on the phone.
@@ -155,7 +161,8 @@ GitHub release page and desktop packages for Linux, Windows and macOS.
 - App shell: bottom navigation (Overview, Activities, Settings) on Navigation 3, settings with
   account and server information and sign-out.
 
-[Unreleased]: https://github.com/opencairn-org/cairn-kmp/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/opencairn-org/cairn-kmp/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/opencairn-org/cairn-kmp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/opencairn-org/cairn-kmp/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/opencairn-org/cairn-kmp/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/opencairn-org/cairn-kmp/compare/v0.1.0...v0.1.1

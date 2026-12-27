@@ -44,6 +44,7 @@ after 1.0.
 |---|---|
 | 0.1.x | 0.6.0 or later |
 | 0.2.x | 0.6.0 or later; live updates need a release after 0.7.3 |
+| 0.3.x | 0.6.0 or later; multisport and laps of recordings need 0.8.0 |
 
 ## Quickstart
 
