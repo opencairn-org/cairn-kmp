@@ -1,0 +1,7 @@
+<resources>
+    <string name="recording_channel">Aufzeichnung</string>
+    <string name="recording_running">Aktivität wird aufgezeichnet</string>
+    <string name="recording_paused">Aufzeichnung pausiert</string>
+    <string name="recording_open">Tippen, um Cairn zu öffnen</string>
+    <string name="recording_share">Aufzeichnung teilen</string>
+</resources>

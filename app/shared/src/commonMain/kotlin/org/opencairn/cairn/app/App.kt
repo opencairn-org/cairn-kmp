@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -77,6 +78,7 @@ import org.opencairn.cairn.feature.account.NotificationsScreen
 import org.opencairn.cairn.feature.account.NotificationsViewModel
 import org.opencairn.cairn.feature.account.RecordHistoryScreen
 import org.opencairn.cairn.feature.account.RecordHistoryViewModel
+import org.opencairn.cairn.feature.account.RecordingSetting
 import org.opencairn.cairn.feature.account.RecordsScreen
 import org.opencairn.cairn.feature.account.RecordsViewModel
 import org.opencairn.cairn.feature.account.SettingsScreen
@@ -102,6 +104,8 @@ import org.opencairn.cairn.feature.login.LoginViewModel
 import org.opencairn.cairn.feature.overview.OverviewActions
 import org.opencairn.cairn.feature.overview.OverviewScreen
 import org.opencairn.cairn.feature.overview.OverviewViewModel
+import org.opencairn.cairn.feature.record.RecordScreen
+import org.opencairn.cairn.feature.record.RecordViewModel
 import org.opencairn.cairn.ui.design.format.DateFormatters
 import org.opencairn.cairn.ui.design.format.Formatters
 import org.opencairn.cairn.ui.design.resources.Res
@@ -109,6 +113,7 @@ import org.opencairn.cairn.ui.design.resources.nav_account
 import org.opencairn.cairn.ui.design.resources.nav_activities
 import org.opencairn.cairn.ui.design.resources.nav_analysis
 import org.opencairn.cairn.ui.design.resources.nav_overview
+import org.opencairn.cairn.ui.design.resources.nav_record
 import org.opencairn.cairn.ui.design.theme.CairnTheme
 
 val LocalAppGraph = staticCompositionLocalOf<AppGraph> { error("AppGraph not provided") }
@@ -121,6 +126,7 @@ private val navSavedStateConfiguration =
                 polymorphic(NavKey::class) {
                     subclass(Route.Overview::class)
                     subclass(Route.Activities::class)
+                    subclass(Route.Record::class)
                     subclass(Route.Analysis::class)
                     subclass(Route.Stats::class)
                     subclass(Route.Heatmap::class)
@@ -187,6 +193,7 @@ private fun AppShell(
         }
     val unread by notifications.state.collectAsStateWithLifecycle()
     val top = backStack.lastOrNull()
+    val topLevelRoutes = remember(graph) { topLevelRoutes(recording = graph.recorder.supported) }
     // Sub-pages own their top bar, which draws under the status bar; the shell only pads the bottom.
     val insets = if (top in topLevelRoutes) ScaffoldDefaults.contentWindowInsets else WindowInsets.navigationBars
     Scaffold(
@@ -336,6 +343,13 @@ private fun AppNavDisplay(
                                 )
                             }
                         ActivitiesScreen(vm, formatters, dates) { id -> backStack.add(Route.ActivityDetail(id)) }
+                    }
+                }
+
+                is Route.Record -> {
+                    NavEntry(key) {
+                        val vm = viewModel { RecordViewModel(graph.recorder, graph.sessionRepository) }
+                        RecordScreen(vm, formatters, dates) { id -> backStack.add(Route.ActivityDetail(id)) }
                     }
                 }
 
@@ -540,12 +554,17 @@ private fun AppNavDisplay(
                     NavEntry(key) {
                         val updateSetting =
                             UpdateSetting(updateCheck) { on -> scope.launch { updates.setCheckEnabled(on) } }
+                        val recorder = graph.recorder
+                        val keepAwake by recorder.keepCpuAwake.collectAsStateWithLifecycle(initialValue = false)
+                        val recordingSetting =
+                            RecordingSetting(keepAwake) { on -> scope.launch { recorder.setKeepCpuAwake(on) } }
                         SettingsScreen(
                             settingsViewModel(),
                             user,
                             account,
                             updateSetting.takeIf { updates.supported },
                             onBack = back,
+                            recording = recordingSetting.takeIf { recorder.supported },
                         ) { backStack.add(Route.ApproveDevice) }
                     }
                 }
@@ -576,6 +595,7 @@ private fun Route.label(): String =
     when (this) {
         Route.Overview -> stringResource(Res.string.nav_overview)
         Route.Activities -> stringResource(Res.string.nav_activities)
+        Route.Record -> stringResource(Res.string.nav_record)
         Route.Analysis -> stringResource(Res.string.nav_analysis)
         Route.Account -> stringResource(Res.string.nav_account)
         else -> ""
@@ -589,6 +609,10 @@ private fun Route.icon() =
 
         Route.Activities -> {
             Icons.AutoMirrored.Filled.List
+        }
+
+        Route.Record -> {
+            Icons.Default.RadioButtonChecked
         }
 
         Route.Analysis -> {

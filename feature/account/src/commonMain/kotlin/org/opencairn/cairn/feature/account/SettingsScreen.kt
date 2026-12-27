@@ -36,7 +36,10 @@ import org.opencairn.cairn.ui.design.resources.settings_account
 import org.opencairn.cairn.ui.design.resources.settings_date_format
 import org.opencairn.cairn.ui.design.resources.settings_devices
 import org.opencairn.cairn.ui.design.resources.settings_format
+import org.opencairn.cairn.ui.design.resources.settings_keep_awake
+import org.opencairn.cairn.ui.design.resources.settings_keep_awake_hint
 import org.opencairn.cairn.ui.design.resources.settings_locale_default
+import org.opencairn.cairn.ui.design.resources.settings_recording
 import org.opencairn.cairn.ui.design.resources.settings_server
 import org.opencairn.cairn.ui.design.resources.settings_time_format
 import org.opencairn.cairn.ui.design.resources.settings_title
@@ -55,6 +58,7 @@ fun SettingsScreen(
     account: AccountKey?,
     updates: UpdateSetting?,
     onBack: () -> Unit,
+    recording: RecordingSetting? = null,
     onApproveDevice: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -88,24 +92,45 @@ fun SettingsScreen(
             state.server?.version?.let { StatRow("cairn-core", it) }
             Section(Res.string.settings_devices)
             OutlinedButton(onClick = onApproveDevice) { Text(stringResource(Res.string.approve_device_title)) }
-            updates?.let { UpdateCheck(it) }
+            recording?.let {
+                Section(Res.string.settings_recording)
+                SwitchRow(
+                    Res.string.settings_keep_awake,
+                    Res.string.settings_keep_awake_hint,
+                    it.keepCpuAwake,
+                    it.onChange,
+                )
+            }
+            updates?.let {
+                Section(Res.string.settings_updates)
+                SwitchRow(
+                    Res.string.settings_update_check,
+                    Res.string.settings_update_check_hint,
+                    it.enabled,
+                    it.onChange,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun UpdateCheck(setting: UpdateSetting) {
-    Section(Res.string.settings_updates)
+private fun SwitchRow(
+    title: org.jetbrains.compose.resources.StringResource,
+    hint: org.jetbrains.compose.resources.StringResource,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(stringResource(Res.string.settings_update_check), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
             Text(
-                stringResource(Res.string.settings_update_check_hint),
+                stringResource(hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = setting.enabled, onCheckedChange = setting.onChange)
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 

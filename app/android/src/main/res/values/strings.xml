@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">Cairn</string>
+    <string name="recording_channel">Recording</string>
+    <string name="recording_running">Recording an activity</string>
+    <string name="recording_paused">Recording paused</string>
+    <string name="recording_open">Tap to open Cairn</string>
+    <string name="recording_share">Share recording</string>
 </resources>

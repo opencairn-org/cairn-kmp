@@ -9,6 +9,9 @@ sealed interface Route : NavKey {
 
     @Serializable data object Activities : Route
 
+    /** Record an activity with this device; only in the bottom bar where the device can. */
+    @Serializable data object Record : Route
+
     /** Training load, with statistics and the heatmap behind it. */
     @Serializable data object Analysis : Route
 
@@ -74,5 +77,12 @@ sealed interface Route : NavKey {
     ) : Route
 }
 
-/** The bottom-bar destinations, in order. */
-val topLevelRoutes: List<Route> = listOf(Route.Overview, Route.Activities, Route.Analysis, Route.Account)
+/** The bottom-bar destinations, in order; [recording] puts the record tab in the middle. */
+fun topLevelRoutes(recording: Boolean): List<Route> =
+    listOfNotNull(
+        Route.Overview,
+        Route.Activities,
+        Route.Record.takeIf { recording },
+        Route.Analysis,
+        Route.Account,
+    )

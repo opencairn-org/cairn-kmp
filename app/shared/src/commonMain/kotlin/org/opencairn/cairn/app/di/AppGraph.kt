@@ -26,18 +26,22 @@ import org.opencairn.cairn.core.data.RecordsRepositoryImpl
 import org.opencairn.cairn.core.data.SnapshotStore
 import org.opencairn.cairn.core.data.SyncRepositoryImpl
 import org.opencairn.cairn.core.data.UpdateRepositoryImpl
+import org.opencairn.cairn.core.data.recording.ActivityRecorderImpl
 import org.opencairn.cairn.core.database.CairnDb
 import org.opencairn.cairn.core.database.DatabaseDriverFactory
 import org.opencairn.cairn.core.database.appDatabase
 import org.opencairn.cairn.core.domain.repository.ActivityInsightsRepository
+import org.opencairn.cairn.core.domain.repository.ActivityRecorder
 import org.opencairn.cairn.core.domain.repository.ActivityRepository
 import org.opencairn.cairn.core.domain.repository.AnalyticsRepository
 import org.opencairn.cairn.core.domain.repository.AthleteRepository
 import org.opencairn.cairn.core.domain.repository.DeviceApprovalRepository
 import org.opencairn.cairn.core.domain.repository.GearRepository
 import org.opencairn.cairn.core.domain.repository.LiveEventsRepository
+import org.opencairn.cairn.core.domain.repository.NoRecorderPlatform
 import org.opencairn.cairn.core.domain.repository.NotificationRepository
 import org.opencairn.cairn.core.domain.repository.OverviewRepository
+import org.opencairn.cairn.core.domain.repository.RecorderPlatform
 import org.opencairn.cairn.core.domain.repository.RecordsRepository
 import org.opencairn.cairn.core.domain.repository.SessionRepository
 import org.opencairn.cairn.core.domain.repository.SyncRepository
@@ -51,6 +55,9 @@ interface PlatformContext {
 
     /** True for builds the user updates by hand from the release page; they get the update notice. */
     val updateNotice: Boolean get() = false
+
+    /** The device's side of recording an activity; platforms without it keep the default. */
+    val recorderPlatform: RecorderPlatform get() = NoRecorderPlatform
 }
 
 /** Process-wide graph: one HttpClient, one database, one session; repositories scope their cache by account. */
@@ -73,6 +80,7 @@ interface AppGraph {
     val notificationRepository: NotificationRepository
     val liveEvents: LiveEventsRepository
     val updateRepository: UpdateRepository
+    val recorder: ActivityRecorder
 
     @DependencyGraph.Factory
     fun interface Factory {
@@ -210,4 +218,23 @@ interface AppGraph {
         platform: PlatformContext,
         dispatchers: DispatcherProvider,
     ): UpdateRepository = UpdateRepositoryImpl(http, db, dispatchers, platform.appVersion, platform.updateNotice)
+
+    /** Lives as long as the process: a recording goes on while no screen shows it. */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideRecorder(
+        db: CairnDb,
+        scope: CacheScope,
+        http: HttpClient,
+        platform: PlatformContext,
+        dispatchers: DispatcherProvider,
+    ): ActivityRecorder =
+        ActivityRecorderImpl(
+            db,
+            scope,
+            http,
+            platform.recorderPlatform,
+            dispatchers,
+            CoroutineScope(SupervisorJob() + dispatchers.default),
+        )
 }

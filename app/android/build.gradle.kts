@@ -65,6 +65,8 @@ dependencies {
     implementation(projects.core.database)
     implementation(libs.oidc.appsupport)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.kotlinx.coroutines.core)
     runtimeOnly(libs.kotlinx.coroutines.android)
     // MapLibre Native render backend; OpenGL works in the emulator, Vulkan does not.
     runtimeOnly(libs.maplibre.runtime.android)
