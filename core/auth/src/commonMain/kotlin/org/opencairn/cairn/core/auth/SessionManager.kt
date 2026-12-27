@@ -48,12 +48,17 @@ val READ_SCOPES =
         "connections:read",
     )
 
+/** Lets the app upload the activities it records. */
+const val UPLOAD_SCOPE = "activities:write"
+
 /**
  * Write scopes for exactly what the app changes: gear, the athlete's dated values, format and
- * unit preferences, and the read state of notifications. Without them cairn-core refuses those
- * calls for OAuth sign-ins (a personal access token carries the user's full access).
+ * unit preferences, the read state of notifications, and the activities it records. Without
+ * them cairn-core refuses those calls for OAuth sign-ins (a personal access token carries the
+ * user's full access).
  */
-val WRITE_SCOPES = listOf("gear:write", "training:write", "profile:write", "notifications:write")
+val WRITE_SCOPES =
+    listOf("gear:write", "training:write", "profile:write", "notifications:write", UPLOAD_SCOPE)
 
 /** Approving sign-ins of other devices (RFC 8628) from this one. */
 val DEVICE_SCOPES = listOf("devices:read", "devices:write")
@@ -97,6 +102,18 @@ class SessionManager(
 
     /** The active account, or null when signed out. */
     suspend fun activeAccountKey(): AccountKey? = activeKey()
+
+    /**
+     * The scopes the active sign-in was granted, or null when unknown (a personal access token
+     * does not say). A sign-in from before the app asked for a scope does not have it.
+     */
+    suspend fun grantedScopes(): Set<String>? =
+        currentTokens()
+            ?.scope
+            ?.split(' ')
+            ?.filter { it.isNotBlank() }
+            ?.toSet()
+            ?.takeIf { it.isNotEmpty() }
 
     /** The API bound to the active account's server and credentials. */
     suspend fun api(): CairnApi {

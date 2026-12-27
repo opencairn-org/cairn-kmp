@@ -17,6 +17,17 @@ class CacheScope(
 
     suspend fun api(): CairnApi = session.api()
 
+    /** The active account's server, for the few requests that are not RPCs. */
+    suspend fun serverBaseUrl(): String = session.activeAccountKey()?.serverBaseUrl ?: throw AppError.Unauthenticated()
+
+    suspend fun authHeaders(): Map<String, String> = session.headers()
+
+    /** The server's version as of the last time the app asked it (sign-in), null when unknown. */
+    suspend fun serverVersion(): String? = session.activeServer()?.version
+
+    /** See [SessionManager.grantedScopes]. */
+    suspend fun grantedScopes(): Set<String>? = session.grantedScopes()
+
     /** Re-subscribes `source` whenever the active account changes. */
     fun <T> perAccount(source: (String?) -> Flow<T>): Flow<T> = accountFlow.flatMapLatest { source(it?.storageId) }
 }

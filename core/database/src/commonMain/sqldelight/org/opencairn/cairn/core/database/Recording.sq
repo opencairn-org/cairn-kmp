@@ -1,0 +1,88 @@
+-- Activities recorded on this device. A recording lives here from the start until the server
+-- confirmed the upload; the events and points are written while recording, so a recording
+-- survives the app being killed and is rebuilt from them.
+
+CREATE TABLE recording (
+  id TEXT NOT NULL PRIMARY KEY,
+  account TEXT NOT NULL,
+  -- 'active' while recording; 'finished' from the finish until the server confirmed the upload.
+  status TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  -- The sports still planned after the current one (a preset), as wire names, next first.
+  plan TEXT NOT NULL,
+  -- Set at the finish: the activity file exactly as it is uploaded, and what the list shows.
+  fit BLOB,
+  sports TEXT NOT NULL DEFAULT '',
+  distance_m REAL NOT NULL DEFAULT 0,
+  timer_ms INTEGER NOT NULL DEFAULT 0,
+  -- Why the last upload attempt failed (UploadFailure), null before the first attempt.
+  failure TEXT
+);
+
+-- What the user did: start, pause, resume, lap, next sport, finish.
+CREATE TABLE recording_event (
+  recording_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  time_ms INTEGER NOT NULL,
+  sport TEXT,
+  PRIMARY KEY (recording_id, seq)
+);
+
+-- The kept position fixes; distance_m is the distance covered since the start.
+CREATE TABLE recording_point (
+  recording_id TEXT NOT NULL,
+  time_ms INTEGER NOT NULL,
+  latitude REAL NOT NULL,
+  longitude REAL NOT NULL,
+  altitude_m REAL,
+  speed_mps REAL,
+  accuracy_m REAL,
+  distance_m REAL NOT NULL,
+  PRIMARY KEY (recording_id, time_ms)
+);
+
+insertRecording:
+INSERT INTO recording(id, account, status, started_at, plan) VALUES (?, ?, 'active', ?, ?);
+
+activeRecording:
+SELECT id, account, started_at, plan FROM recording WHERE status = 'active' ORDER BY started_at DESC LIMIT 1;
+
+setPlan:
+UPDATE recording SET plan = ? WHERE id = ?;
+
+finishRecording:
+UPDATE recording SET status = 'finished', fit = ?, sports = ?, distance_m = ?, timer_ms = ? WHERE id = ?;
+
+pendingRecordings:
+SELECT id, started_at, sports, distance_m, timer_ms, failure FROM recording
+WHERE status = 'finished' AND account = ? ORDER BY started_at DESC;
+
+fitOf:
+SELECT fit, started_at FROM recording WHERE id = ?;
+
+setFailure:
+UPDATE recording SET failure = ? WHERE id = ?;
+
+deleteRecording:
+DELETE FROM recording WHERE id = ?;
+
+insertEvent:
+INSERT INTO recording_event(recording_id, seq, kind, time_ms, sport) VALUES (?, ?, ?, ?, ?);
+
+eventsOf:
+SELECT kind, time_ms, sport FROM recording_event WHERE recording_id = ? ORDER BY seq;
+
+deleteEvents:
+DELETE FROM recording_event WHERE recording_id = ?;
+
+insertPoint:
+INSERT OR REPLACE INTO recording_point(recording_id, time_ms, latitude, longitude, altitude_m, speed_mps, accuracy_m, distance_m)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+pointsOf:
+SELECT time_ms, latitude, longitude, altitude_m, speed_mps, accuracy_m, distance_m FROM recording_point
+WHERE recording_id = ? ORDER BY time_ms;
+
+deletePoints:
+DELETE FROM recording_point WHERE recording_id = ?;

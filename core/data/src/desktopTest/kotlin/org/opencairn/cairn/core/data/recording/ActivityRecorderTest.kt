@@ -1,0 +1,361 @@
+package org.opencairn.cairn.core.data.recording
+
+import cairn.v1.GetInstanceInfoResponse
+import cairn.v1.PresignActivityUploadResponse
+import cairn.v1.UploadActivityRequest
+import cairn.v1.UploadActivityResponse
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.opencairn.cairn.core.data.FakeCore
+import org.opencairn.cairn.core.data.Reply
+import org.opencairn.cairn.core.domain.model.ActivityType
+import org.opencairn.cairn.core.domain.model.LocationFix
+import org.opencairn.cairn.core.domain.model.RecorderState
+import org.opencairn.cairn.core.domain.model.UploadFailure
+import org.opencairn.cairn.core.domain.repository.RecorderPlatform
+import org.opencairn.cairn.core.domain.repository.RecorderReadiness
+import org.opencairn.cairn.core.domain.repository.TrackingMode
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+private class FakeDevice : RecorderPlatform {
+    override val supported = true
+    override val online = MutableSharedFlow<Unit>()
+    override var onFixes: (suspend (List<LocationFix>) -> Unit)? = null
+    val modes = ArrayList<Pair<TrackingMode, Boolean>>()
+    var shared: Pair<String, ByteArray>? = null
+
+    override fun readiness() = RecorderReadiness.READY
+
+    override suspend fun requestPermission() = true
+
+    override fun openSettings() = Unit
+
+    override fun setTracking(
+        mode: TrackingMode,
+        keepCpuAwake: Boolean,
+    ) {
+        if (modes.lastOrNull() != mode to keepCpuAwake) modes += mode to keepCpuAwake
+    }
+
+    override fun utcOffsetSeconds(atMs: Long) = 3600
+
+    override suspend fun share(
+        name: String,
+        bytes: ByteArray,
+    ) {
+        shared = name to bytes
+    }
+}
+
+class ActivityRecorderTest {
+    private class TestClock(
+        var ms: Long = FIXTURE_START_MS,
+    ) : Clock {
+        override fun now(): Instant = Instant.fromEpochMilliseconds(ms)
+    }
+
+    private val clock = TestClock()
+    private val device = FakeDevice()
+    private var stored: ByteArray? = null
+    private var imported: UploadActivityRequest? = null
+
+    private fun recorder(core: FakeCore) =
+        ActivityRecorderImpl(
+            core.db,
+            core.scope,
+            core.http,
+            device,
+            core.dispatchers,
+            CoroutineScope(Dispatchers.Unconfined),
+            clock,
+        )
+
+    /** A server with object storage: an upload URL, the PUT to it, the import. */
+    private fun FakeCore.acceptsUploads(vararg ids: String = arrayOf("a1")) {
+        on("ActivityService/PresignActivityUpload") {
+            Reply.Ok(
+                PresignActivityUploadResponse(
+                    blob_id = "uploads/u1/x.fit",
+                    upload_url = "https://store.test/put/x.fit",
+                    required_headers = mapOf("Content-Type" to "application/vnd.ant.fit"),
+                ),
+            )
+        }
+        routes["/put/x.fit"] = { body ->
+            stored = body
+            Reply.Text("")
+        }
+        on("ActivityService/UploadActivity") { body ->
+            imported = UploadActivityRequest.ADAPTER.decode(body)
+            Reply.Ok(UploadActivityResponse(activity_id = ids.first(), activity_ids = ids.toList()))
+        }
+    }
+
+    /** Ends the recording and waits for the upload attempt the finish starts. */
+    private suspend fun ActivityRecorderImpl.finishAndWait() {
+        finish().getOrThrow()
+        uploadPending()
+    }
+
+    /** Moves [seconds] seconds north at 5 m/s, one fix a second, delivered one by one. */
+    private suspend fun move(
+        seconds: Int,
+        batch: Boolean = false,
+    ) {
+        val fixes =
+            (1..seconds).map {
+                clock.ms += 1000
+                val metres = (clock.ms - FIXTURE_START_MS) / 1000 * 5.0
+                LocationFix(clock.ms, 47.0 + metres / 111_195.0, 8.0, 400.0, 5.0, 4.0)
+            }
+        val deliver = assertNotNull(device.onFixes)
+        if (batch) deliver(fixes) else fixes.forEach { deliver(listOf(it)) }
+    }
+
+    @Test
+    fun recordsOfflineAndUploadsWhenTheServerIsBack() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            core.online = false
+            recorder.setVisible(true)
+            recorder.start(ActivityType.RUN).getOrThrow()
+            move(20)
+            recorder.lap()
+            move(10)
+            recorder.pause()
+            clock.ms += 60_000
+            recorder.resume()
+            move(10)
+            val live = assertNotNull(recorder.live.value)
+            assertEquals(RecorderState.RECORDING, live.state)
+            assertEquals(2, live.lapIndex)
+            assertEquals(40_000, live.timer.at(clock.ms))
+            assertTrue(live.distanceM > 185, "distance ${live.distanceM}")
+            assertTrue(recorder.trackPoints.value.size > 10)
+
+            recorder.finishAndWait()
+            assertNull(recorder.live.value)
+            val waiting = recorder.pending.first().single()
+            assertEquals(listOf(ActivityType.RUN), waiting.sports)
+            assertEquals(40_000, waiting.timerMs)
+            assertEquals(UploadFailure.OFFLINE, waiting.failure)
+            assertNull(stored)
+
+            core.online = true
+            core.acceptsUploads("a1")
+            // The connection coming back starts the upload; wait for that attempt to end.
+            device.online.emit(Unit)
+            recorder.uploadPending()
+            assertTrue(recorder.pending.first().isEmpty())
+            assertEquals(listOf("a1"), recorder.uploaded.value)
+            assertEquals("cairn-recording-${FIXTURE_START_MS / 1000}.fit", imported?.filename)
+            assertEquals("uploads/u1/x.fit", imported?.blob_id)
+            val sent = assertNotNull(stored)
+            assertEquals(0, crc16(sent, 0, sent.size))
+            // Nothing of the recording stays on the device.
+            assertTrue(
+                core.db.recordingQueries
+                    .pointsOf(waiting.id)
+                    .executeAsList()
+                    .isEmpty(),
+            )
+            assertTrue(
+                core.db.recordingQueries
+                    .eventsOf(waiting.id)
+                    .executeAsList()
+                    .isEmpty(),
+            )
+            recorder.dismissUploaded()
+            assertTrue(recorder.uploaded.value.isEmpty())
+        }
+
+    @Test
+    fun aRetrySendsTheSameBytes() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.start(ActivityType.RIDE).getOrThrow()
+            move(30, batch = true)
+            core.on(
+                "ActivityService/PresignActivityUpload",
+            ) { Reply.Failure("internal", HttpStatusCode.InternalServerError) }
+            recorder.finishAndWait()
+            val waiting = recorder.pending.first().single()
+            assertEquals(UploadFailure.REJECTED, waiting.failure)
+            val first =
+                core.db.recordingQueries
+                    .fitOf(waiting.id)
+                    .executeAsOne()
+                    .fit
+            recorder.exportFit(waiting.id).getOrThrow()
+            assertContentEquals(first, device.shared?.second)
+            core.acceptsUploads()
+            recorder.uploadPending()
+            assertContentEquals(first, stored)
+        }
+
+    @Test
+    fun aServerWithoutObjectStorageGetsAFormUpload() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            core.on(
+                "ActivityService/PresignActivityUpload",
+            ) { Reply.Failure("unavailable", HttpStatusCode.ServiceUnavailable) }
+            core.routes["/api/activities/upload"] =
+                { Reply.Text("""{"activity_id":"a1","activity_ids":["a1","a2","a3"]}""") }
+            recorder.start(ActivityType.SWIM, plan = listOf(ActivityType.TRANSITION, ActivityType.RIDE)).getOrThrow()
+            move(10)
+            recorder.finishAndWait()
+            assertEquals(listOf("a1", "a2", "a3"), recorder.uploaded.value)
+            assertTrue(recorder.pending.first().isEmpty())
+        }
+
+    @Test
+    fun namesWhyTheServerRefused() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+
+            suspend fun failureOf(
+                code: String,
+                status: HttpStatusCode,
+            ): UploadFailure? {
+                core.on("ActivityService/PresignActivityUpload") { Reply.Failure(code, status) }
+                recorder.uploadPending()
+                return recorder.pending
+                    .first()
+                    .single()
+                    .failure
+            }
+            recorder.start(ActivityType.WALK).getOrThrow()
+            move(5)
+            core.online = false
+            recorder.finishAndWait()
+            core.online = true
+            assertEquals(UploadFailure.NOT_ALLOWED, failureOf("permission_denied", HttpStatusCode.Forbidden))
+            assertEquals(UploadFailure.QUOTA, failureOf("resource_exhausted", HttpStatusCode.TooManyRequests))
+            assertEquals(UploadFailure.REJECTED, failureOf("invalid_argument", HttpStatusCode.BadRequest))
+            recorder.discardPending(
+                recorder.pending
+                    .first()
+                    .single()
+                    .id,
+            )
+            assertTrue(recorder.pending.first().isEmpty())
+        }
+
+    @Test
+    fun picksUpARecordingTheAppWasKilledIn() =
+        runTest {
+            val core = FakeCore().signIn()
+            val first = recorder(core)
+            first.setVisible(true)
+            first.start(ActivityType.SWIM, plan = listOf(ActivityType.TRANSITION, ActivityType.RIDE)).getOrThrow()
+            move(12, batch = true)
+            first.nextLeg(ActivityType.TRANSITION)
+            move(3)
+            val before = assertNotNull(first.live.value)
+            assertEquals(listOf(ActivityType.RIDE), before.plan)
+
+            // A new process: a new recorder over the same database.
+            val second = recorder(core)
+            assertNull(second.live.value)
+            second.restore()
+            val after = assertNotNull(second.live.value)
+            assertEquals(ActivityType.TRANSITION, after.sport)
+            assertEquals(2, after.legIndex)
+            assertEquals(before.plan, after.plan)
+            // Points arrive one by one and are stored every few seconds: at most the last few are lost.
+            assertTrue(before.distanceM - after.distanceM < 30, "lost ${before.distanceM - after.distanceM} m")
+            assertEquals(before.timer.at(clock.ms), after.timer.at(clock.ms))
+            second.nextLeg(ActivityType.RIDE)
+            move(5)
+            second.finishAndWait()
+            assertEquals(
+                listOf(ActivityType.SWIM, ActivityType.TRANSITION, ActivityType.RIDE),
+                second.pending
+                    .first()
+                    .single()
+                    .sports,
+            )
+        }
+
+    @Test
+    fun asksTheDeviceForOnlyWhatItNeeds() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.start(ActivityType.RUN).getOrThrow()
+            recorder.setVisible(true)
+            recorder.setKeepCpuAwake(true)
+            recorder.pause()
+            recorder.resume()
+            recorder.setVisible(false)
+            recorder.discard()
+            assertEquals(
+                listOf(
+                    TrackingMode.BATCHED to false,
+                    TrackingMode.REALTIME to false,
+                    TrackingMode.REALTIME to true,
+                    TrackingMode.IDLE to true,
+                    TrackingMode.REALTIME to true,
+                    TrackingMode.BATCHED to true,
+                    TrackingMode.OFF to false,
+                ),
+                device.modes,
+            )
+            assertNull(
+                core.db.recordingQueries
+                    .activeRecording()
+                    .executeAsOneOrNull(),
+            )
+            assertTrue(recorder.keepCpuAwake.first())
+        }
+
+    @Test
+    fun exportsTheRecordingInProgress() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.start(ActivityType.HIKE).getOrThrow()
+            move(8)
+            recorder.exportFit(null).getOrThrow()
+            val (name, bytes) = assertNotNull(device.shared)
+            assertTrue(name.endsWith(".fit"))
+            assertEquals(0, crc16(bytes, 0, bytes.size))
+            assertNotNull(recorder.live.value, "exporting does not end the recording")
+        }
+
+    @Test
+    fun offersMultisportFromCoreEightOn() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            assertFalse(recorder.multisportAvailable(), "an unknown version does not have it")
+            core.on("AuthService/GetInstanceInfo") { Reply.Ok(GetInstanceInfoResponse(version = "0.7.7")) }
+            assertFalse(recorder.multisportAvailable())
+            core.on("AuthService/GetInstanceInfo") { Reply.Ok(GetInstanceInfoResponse(version = "v0.8.0")) }
+            assertTrue(recorder.multisportAvailable())
+            assertTrue(recorder.uploadAllowed(), "a token that does not list its scopes is not refused up front")
+            assertTrue(versionAtLeast("0.10.2", "0.8.0"))
+            assertTrue(versionAtLeast("0.8.0-rc1", "0.8.0"))
+            assertTrue(versionAtLeast("1.0", "0.8.0"))
+            assertFalse(versionAtLeast("0.7.99", "0.8.0"))
+            assertFalse(versionAtLeast("dev", "0.8.0"))
+            assertFalse(versionAtLeast(null, "0.8.0"))
+        }
+}
