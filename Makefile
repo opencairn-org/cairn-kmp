@@ -7,7 +7,7 @@ GRADLE ?= ./gradlew
 GRADLE_FLAGS ?= --console=plain
 COVER_MIN ?= 40
 # renovate: datasource=github-releases depName=google/osv-scanner
-OSV_SCANNER_VERSION ?= v2.7.1
+OSV_SCANNER_VERSION ?= v2.8.1
 # renovate: datasource=github-releases depName=fleetlint/fleetlint
 FLEETLINT_VERSION ?= v0.11.1
 PROTO_REF := $(shell cat PROTO_VERSION 2>/dev/null)
@@ -18,9 +18,9 @@ help: ## list targets
 
 .PHONY: tools
 # renovate: datasource=pypi depName=prek
-PREK_VERSION ?= 0.6.1
+PREK_VERSION ?= 0.6.2
 # renovate: datasource=npm depName=jscpd
-JSCPD_VERSION ?= 5.4.3
+JSCPD_VERSION ?= 5.4.4
 
 tools: ## install the pinned gate tools that are not Gradle plugins (osv-scanner, fleetlint, prek, jscpd)
 	go install github.com/google/osv-scanner/v2/cmd/osv-scanner@$(OSV_SCANNER_VERSION)
