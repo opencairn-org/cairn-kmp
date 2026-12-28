@@ -31,7 +31,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import org.opencairn.cairn.core.domain.model.ActivityType
+import org.opencairn.cairn.core.domain.model.GeoPoint
 import org.opencairn.cairn.core.domain.model.LiveRecording
+import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.Meters
 import org.opencairn.cairn.core.domain.model.MetersPerSecond
 import org.opencairn.cairn.core.domain.model.RecorderState
@@ -91,7 +93,7 @@ internal fun LiveRecordingView(
         modifier = Modifier.fillMaxWidth(),
     )
     Stats(live, now, formatters)
-    LiveMap(vm)
+    LiveMap(vm, live.lastFix)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
         if (recording) {
             OutlinedButton(onClick = vm::lap, modifier = Modifier.weight(1f)) {
@@ -137,7 +139,8 @@ private fun Header(live: LiveRecording) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        val accuracy = live.lastFix?.accuracyM
+        // An approximate position is on the map, but the track still waits for the satellites.
+        val accuracy = live.lastFix?.takeUnless { it.approximate }?.accuracyM
         Text(
             if (accuracy == null) {
                 stringResource(Res.string.record_gps_waiting)
@@ -188,14 +191,24 @@ private fun Stats(
  * and draws nothing. The track is only read while it shows.
  */
 @Composable
-private fun LiveMap(vm: RecordViewModel) {
+private fun LiveMap(
+    vm: RecordViewModel,
+    lastFix: LocationFix?,
+) {
     var shown by rememberSaveable { mutableStateOf(true) }
     TextButton(onClick = { shown = !shown }) {
         Text(stringResource(if (shown) Res.string.record_map_hide else Res.string.record_map_show))
     }
     if (shown) {
         val track by vm.track.collectAsStateWithLifecycle()
-        LiveTrackMap(track, modifier = Modifier.fillMaxWidth().height(280.dp).clip(MaterialTheme.shapes.medium))
+        // Until the track has its first point, the map shows where the device is.
+        val here =
+            remember(lastFix?.latitude, lastFix?.longitude) { lastFix?.let { GeoPoint(it.latitude, it.longitude) } }
+        LiveTrackMap(
+            track,
+            modifier = Modifier.fillMaxWidth().height(280.dp).clip(MaterialTheme.shapes.medium),
+            position = here,
+        )
     }
 }
 

@@ -8,6 +8,18 @@ Before 1.0.0 a minor bump may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-28
+
+### Fixed
+
+- Recording (Android): the map shows where you are right after the start. Until the satellites
+  are found, the position comes from Android's own location service (Wi-Fi and mobile networks).
+  It is only shown: the header keeps saying "Waiting for GPS" and the track starts with the first
+  satellite position. In 0.3.0 the map stayed empty until then, and indoors for good.
+- Recording (Android): the app asks the system to refresh the satellites' assistance data when a
+  recording starts, which shortens the wait for the first satellite position. This adds the
+  permission `ACCESS_LOCATION_EXTRA_COMMANDS`, which Android grants without asking.
+
 ## [0.3.0] - 2026-12-27
 
 Recording works with cairn-core 0.6.0 or later; multisport and laps on the server need
@@ -161,7 +173,8 @@ GitHub release page and desktop packages for Linux, Windows and macOS.
 - App shell: bottom navigation (Overview, Activities, Settings) on Navigation 3, settings with
   account and server information and sign-out.
 
-[Unreleased]: https://github.com/opencairn-org/cairn-kmp/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/opencairn-org/cairn-kmp/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/opencairn-org/cairn-kmp/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/opencairn-org/cairn-kmp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/opencairn-org/cairn-kmp/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/opencairn-org/cairn-kmp/compare/v0.1.1...v0.1.2

@@ -55,6 +55,25 @@ class RecordingEngineTest {
     }
 
     @Test
+    fun anApproximateFixIsShownButNeverKept() {
+        event(RecordingEventKind.START, 0, ActivityType.RUN)
+        val near = LocationFix(1 * SECOND, 1.0, 8.0, accuracyM = 20.0, approximate = true)
+        assertNull(engine.accept(near))
+        assertEquals(near, live().lastFix)
+        assertEquals(0.0, live().distanceM)
+        // The satellites take over, and an approximate fix no longer replaces theirs.
+        fix(2, 0.0)
+        assertNull(engine.accept(near.copy(timeMs = 3 * SECOND)))
+        assertEquals(false, live().lastFix?.approximate)
+        assertEquals(2 * SECOND, live().lastFix?.timeMs)
+        // Unless they have been silent for a while.
+        assertNull(engine.accept(near.copy(timeMs = 40 * SECOND)))
+        assertEquals(true, live().lastFix?.approximate)
+        fix(41, 10.0)
+        assertEquals(10.0, live().distanceM, 0.05)
+    }
+
+    @Test
     fun pauseStopsTimeAndDistance() {
         event(RecordingEventKind.START, 0, ActivityType.RIDE)
         fix(1, 0.0)

@@ -43,6 +43,10 @@ import java.util.concurrent.Executors
  * Recording on Android: the satellite position straight from the system (no Google Play
  * services), and [RecordingService] to keep the app alive while the display is off.
  *
+ * The satellites can take a minute to find, and indoors they are not found at all. While the
+ * recording is on screen and they are silent, the system's position from networks around the
+ * device is shown instead. It is marked approximate, so it never becomes part of the track.
+ *
  * Battery: the position source runs only while the timer runs. While no screen shows the
  * recording, the system is asked to collect fixes and hand them over in batches, so the
  * processor can sleep in between; no wake lock is held unless the user asks for one.
@@ -95,23 +99,47 @@ class AndroidRecorderPlatform(
 
     private val listener =
         object : LocationListenerCompat {
-            override fun onLocationChanged(location: Location) = deliver(listOf(location))
+            override fun onLocationChanged(location: Location) = satellites(listOf(location))
 
-            override fun onLocationChanged(locations: List<Location>) = deliver(locations)
+            override fun onLocationChanged(locations: List<Location>) = satellites(locations)
         }
+
+    private val approximateListener =
+        object : LocationListenerCompat {
+            override fun onLocationChanged(location: Location) = deliver(listOf(location), approximate = true)
+
+            override fun onLocationChanged(locations: List<Location>) = deliver(locations, approximate = true)
+        }
+
+    /** Main thread only. */
+    private var approximateOn = false
+    private var assistanceAsked = false
+
+    /** When the satellites last gave a position, on the clock of [SystemClock.elapsedRealtime]. */
+    @Volatile
+    private var satellitesAtMs = NEVER
+
+    private fun satellites(batch: List<Location>) {
+        satellitesAtMs = SystemClock.elapsedRealtime()
+        deliver(batch, approximate = false)
+        main.post { if (approximateOn) setApproximate(false) }
+    }
 
     /**
      * Runs on [fixThread]. The system keeps the device awake until this returns, so it only
      * returns once the recorder has the fixes (and, for a batch, has stored them).
      */
-    private fun deliver(batch: List<Location>) {
+    private fun deliver(
+        batch: List<Location>,
+        approximate: Boolean,
+    ) {
         val sink = onFixes ?: return
-        val fixes = batch.map { it.toFix() }.sortedBy { it.timeMs }
+        val fixes = batch.map { it.toFix(approximate) }.sortedBy { it.timeMs }
         runBlocking { sink(fixes) }
     }
 
     /** The fix's own age decides its time: a batch arrives long after its fixes were taken. */
-    private fun Location.toFix(): LocationFix {
+    private fun Location.toFix(approximate: Boolean): LocationFix {
         val ageMs = (SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos) / NANOS_PER_MS
         return LocationFix(
             timeMs = System.currentTimeMillis() - ageMs,
@@ -125,6 +153,7 @@ class AndroidRecorderPlatform(
                 },
             speedMps = if (hasSpeed()) speed.toDouble() else null,
             accuracyM = if (hasAccuracy()) accuracy.toDouble() else null,
+            approximate = approximate,
         )
     }
 
@@ -191,6 +220,9 @@ class AndroidRecorderPlatform(
                 requestFixes(batched = mode == TrackingMode.BATCHED && !keepCpuAwake)
             }
         }
+        // Only for the eyes: on screen, and while the satellites have nothing to say.
+        val silent = SystemClock.elapsedRealtime() - satellitesAtMs > SATELLITES_SILENT_MS
+        setApproximate(mode == TrackingMode.REALTIME && silent)
         if (keepCpuAwake && (mode == TrackingMode.BATCHED || mode == TrackingMode.REALTIME)) {
             wakeLock.acquire(MAX_AWAKE_MS)
         } else if (wakeLock.isHeld) {
@@ -212,6 +244,7 @@ class AndroidRecorderPlatform(
         val manager = locations ?: return
         if (!hasPermission()) return
         if (!batched) flush(manager)
+        refreshAssistance(manager)
         val request =
             LocationRequestCompat
                 .Builder(FIX_INTERVAL_MS)
@@ -228,6 +261,80 @@ class AndroidRecorderPlatform(
                 fixThread,
                 listener,
             )
+        } catch (e: IllegalArgumentException) {
+            log.w(e) { "this device has no satellite position" }
+        }
+    }
+
+    private fun setApproximate(on: Boolean) {
+        val manager = locations
+        if (manager == null || on == approximateOn) return
+        if (on) {
+            approximateOn = requestApproximate(manager)
+        } else {
+            approximateOn = false
+            manager.removeUpdates(approximateListener)
+        }
+    }
+
+    /** False when this device has no such position, or the app may not use it. */
+    @SuppressLint("MissingPermission")
+    private fun requestApproximate(manager: LocationManager): Boolean {
+        val provider = approximateProvider(manager)
+        if (provider == null || !hasPermission()) return false
+        val request =
+            LocationRequestCompat
+                .Builder(APPROXIMATE_INTERVAL_MS)
+                .setQuality(LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY)
+                .build()
+        return try {
+            LocationManagerCompat.requestLocationUpdates(manager, provider, request, fixThread, approximateListener)
+            true
+        } catch (e: IllegalArgumentException) {
+            log.w(e) { "no position from $provider" }
+            false
+        }
+    }
+
+    /** The system's own mix of sources where it has one, else the position from networks. */
+    private fun approximateProvider(manager: LocationManager): String? {
+        val known = manager.allProviders
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && LocationManager.FUSED_PROVIDER in known -> {
+                LocationManager.FUSED_PROVIDER
+            }
+
+            LocationManager.NETWORK_PROVIDER in known -> {
+                LocationManager.NETWORK_PROVIDER
+            }
+
+            else -> {
+                null
+            }
+        }
+    }
+
+    /**
+     * Asks the system to fetch the time and the satellites' orbits anew, at most once per run of
+     * the app: with them the satellites are found in seconds instead of minutes. The system
+     * decides whether to; a device that does not know the commands ignores them.
+     */
+    private fun refreshAssistance(manager: LocationManager) {
+        if (assistanceAsked) return
+        assistanceAsked = true
+        val orbits =
+            if (Build.VERSION.SDK_INT >=
+                Build.VERSION_CODES.Q
+            ) {
+                "force_psds_injection"
+            } else {
+                "force_xtra_injection"
+            }
+        try {
+            manager.sendExtraCommand(LocationManager.GPS_PROVIDER, "force_time_injection", null)
+            manager.sendExtraCommand(LocationManager.GPS_PROVIDER, orbits, null)
+        } catch (e: SecurityException) {
+            log.w(e) { "the satellite assistance could not be refreshed" }
         } catch (e: IllegalArgumentException) {
             log.w(e) { "this device has no satellite position" }
         }
@@ -279,6 +386,11 @@ class AndroidRecorderPlatform(
 
     private companion object {
         const val FIX_INTERVAL_MS = 1_000L
+        const val APPROXIMATE_INTERVAL_MS = 5_000L
+
+        /** Without a satellite position for this long, the approximate one is shown again. */
+        const val SATELLITES_SILENT_MS = 15_000L
+        const val NEVER = Long.MIN_VALUE / 2
         const val BATCH_DELAY_MS = 30_000L
         const val MAX_AWAKE_MS = 24 * 60 * 60 * 1000L
         const val NANOS_PER_MS = 1_000_000L

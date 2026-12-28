@@ -37,16 +37,17 @@ private const val LIVE_MAP_ZOOM = 15.0
  * The track of a recording in progress, with a dot at the last point that the map stays centred
  * on. Built to cost little: the camera jumps instead of gliding (no frames in between), the
  * frame rate is capped, and it only redraws when [track] changes. Leave it out of the
- * composition to stop it altogether.
+ * composition to stop it altogether. Before the track has a point, the dot is at [position].
  */
 @Composable
 @UiComposable
 fun LiveTrackMap(
     track: List<GeoPoint>,
     modifier: Modifier = Modifier,
+    position: GeoPoint? = null,
 ) {
     val positions = remember(track) { track.map { Position(it.longitude, it.latitude) } }
-    val here = positions.lastOrNull()
+    val here = positions.lastOrNull() ?: position?.let { Position(it.longitude, it.latitude) }
     val state =
         rememberMapState(baseStyle = BaseStyle.Uri(MAP_STYLE_URL)) {
             if (positions.size >= 2) {
