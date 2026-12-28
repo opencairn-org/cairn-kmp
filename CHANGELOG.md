@@ -8,6 +8,16 @@ Before 1.0.0 a minor bump may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Recording (Android): the map shows where you are right after the start. Until the satellites
+  are found, the position comes from Android's own location service (Wi-Fi and mobile networks).
+  It is only shown: the header keeps saying "Waiting for GPS" and the track starts with the first
+  satellite position. In 0.3.0 the map stayed empty until then, and indoors for good.
+- Recording (Android): the app asks the system to refresh the satellites' assistance data when a
+  recording starts, which shortens the wait for the first satellite position. This adds the
+  permission `ACCESS_LOCATION_EXTRA_COMMANDS`, which Android grants without asking.
+
 ## [0.3.0] - 2026-12-27
 
 Recording works with cairn-core 0.6.0 or later; multisport and laps on the server need

@@ -3,6 +3,8 @@ package org.opencairn.cairn.core.domain.model
 /**
  * One position fix from the device. [timeMs] is epoch milliseconds on the same clock as the
  * recording's events, and is the moment the fix was taken, not the moment it was delivered.
+ * An [approximate] fix comes from networks around the device instead of satellites: good enough
+ * to show where the user is while the satellites are still searched, never part of the track.
  */
 data class LocationFix(
     val timeMs: Long,
@@ -11,6 +13,7 @@ data class LocationFix(
     val altitudeM: Double? = null,
     val speedMps: Double? = null,
     val accuracyM: Double? = null,
+    val approximate: Boolean = false,
 )
 
 enum class RecordingEventKind { START, PAUSE, RESUME, LAP, LEG, FINISH }
