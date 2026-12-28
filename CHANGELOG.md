@@ -8,6 +8,8 @@ Before 1.0.0 a minor bump may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-28
+
 ### Fixed
 
 - Recording (Android): the map shows where you are right after the start. Until the satellites
@@ -171,7 +173,8 @@ GitHub release page and desktop packages for Linux, Windows and macOS.
 - App shell: bottom navigation (Overview, Activities, Settings) on Navigation 3, settings with
   account and server information and sign-out.
 
-[Unreleased]: https://github.com/opencairn-org/cairn-kmp/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/opencairn-org/cairn-kmp/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/opencairn-org/cairn-kmp/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/opencairn-org/cairn-kmp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/opencairn-org/cairn-kmp/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/opencairn-org/cairn-kmp/compare/v0.1.1...v0.1.2
