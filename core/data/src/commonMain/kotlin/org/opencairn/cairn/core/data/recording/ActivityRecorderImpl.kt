@@ -241,10 +241,9 @@ class ActivityRecorderImpl(
             restored.savedAtMs = points.lastOrNull()?.fix?.timeMs ?: 0L
             // A pause the recording made by itself must end by itself: the position source stays on.
             val autoPausedId = io { db.settingsQueries.byKey(AUTO_PAUSED).executeAsOneOrNull() }
-            if (autoPausedId == row.id && engine.snapshot()?.state == RecorderState.PAUSED) {
-                restored.autoPaused = true
-                restored.autoPausedStored = true
-            }
+            // What is stored counts as stored even when it no longer holds, so that it gets corrected.
+            restored.autoPausedStored = autoPausedId == row.id
+            restored.autoPaused = restored.autoPausedStored && engine.snapshot()?.state == RecorderState.PAUSED
             skipCuesSoFar(restored)
             track.clear()
             points.forEach { track.add(GeoPoint(it.fix.latitude, it.fix.longitude)) }
