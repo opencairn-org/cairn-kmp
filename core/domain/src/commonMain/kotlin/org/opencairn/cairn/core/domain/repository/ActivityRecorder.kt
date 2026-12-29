@@ -1,6 +1,7 @@
 package org.opencairn.cairn.core.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.opencairn.cairn.core.domain.model.ActivityType
@@ -8,11 +9,13 @@ import org.opencairn.cairn.core.domain.model.GeoPoint
 import org.opencairn.cairn.core.domain.model.LiveRecording
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.PendingRecording
+import org.opencairn.cairn.core.domain.model.RecordingSettings
 
 /**
  * Records an activity on this device and hands it to the server. Recording needs no connection:
  * a finished recording waits on the device until the server confirmed it.
  */
+@Suppress("TooManyFunctions")
 interface ActivityRecorder {
     /** False where the device cannot record (no position source wired up). */
     val supported: Boolean
@@ -29,10 +32,25 @@ interface ActivityRecorder {
     /** The activities of the last confirmed upload, first leg first; empty after [dismissUploaded]. */
     val uploaded: StateFlow<List<String>>
 
-    /** Whether the CPU is kept awake while recording (uses more battery, for phones that lose fixes). */
-    val keepCpuAwake: Flow<Boolean>
+    /** How the user wants recordings to behave; kept on the device. */
+    val settings: StateFlow<RecordingSettings>
 
-    suspend fun setKeepCpuAwake(on: Boolean)
+    suspend fun updateSettings(change: (RecordingSettings) -> RecordingSettings)
+
+    /**
+     * Where the device is while the record screen shows and nothing is recorded yet: the position
+     * source is already on then, so a recording starts with a position. Null when unknown.
+     */
+    val standby: StateFlow<LocationFix?> get() = NO_FIX
+
+    /** True while the display should stay on: recording, on screen, and the user asked for it. */
+    val screenWanted: StateFlow<Boolean> get() = NO_SCREEN
+
+    /** What on this device may get in the way of a recording, for the screen to point out. */
+    fun hints(): Set<RecorderHint> = emptySet()
+
+    /** Asks the user, or opens the system's settings, to get [hint] out of the way. */
+    suspend fun resolveHint(hint: RecorderHint) = Unit
 
     /** Whether the device is ready to record right now. */
     fun readiness(): RecorderReadiness
@@ -87,6 +105,18 @@ interface ActivityRecorder {
     suspend fun exportFit(id: String?): Result<Unit>
 }
 
+private val NO_FIX = MutableStateFlow<LocationFix?>(null)
+private val NO_SCREEN = MutableStateFlow(false)
+
+/** Things that do not stop a recording from starting but may spoil it. */
+enum class RecorderHint {
+    /** The notification of a running recording is not shown. */
+    NOTIFICATIONS_OFF,
+
+    /** The device is of a make known to end apps with the display off, and has not exempted this one. */
+    BATTERY_RESTRICTED,
+}
+
 enum class RecorderReadiness {
     READY,
 
@@ -101,6 +131,9 @@ enum class RecorderReadiness {
 enum class TrackingMode {
     /** Nothing is recorded. */
     OFF,
+
+    /** Nothing is recorded yet, but the record screen shows: the position source warms up. */
+    WARMUP,
 
     /** A recording is paused: the app stays alive, the position source is off. */
     IDLE,
@@ -130,6 +163,10 @@ interface RecorderPlatform {
     suspend fun requestPermission(): Boolean
 
     fun openSettings()
+
+    fun hints(): Set<RecorderHint> = emptySet()
+
+    suspend fun resolve(hint: RecorderHint) = Unit
 
     fun setTracking(
         mode: TrackingMode,

@@ -337,4 +337,10 @@
     <string name="settings_keep_awake_hint">Uses more battery. Switch it on only if recordings have gaps while the display is off.</string>
     <string name="multisport_badge">Multisport</string>
     <string name="multisport_leg_of">Leg %1$d of %2$d</string>
+    <string name="record_gps_lost">GPS signal lost</string>
+    <string name="record_hint_notifications">Notifications are off for Cairn. A recording goes on without them, but nothing on the phone shows that it is running.</string>
+    <string name="record_hint_allow">Allow</string>
+    <string name="record_hint_battery">Phones of this make tend to stop apps while the display is off. Allow Cairn to use the battery without restrictions, or recordings may have gaps.</string>
+    <string name="settings_keep_screen_on">Keep the display on while recording</string>
+    <string name="settings_keep_screen_on_hint">Only while the record screen shows a running recording. Uses more battery.</string>
 </resources>

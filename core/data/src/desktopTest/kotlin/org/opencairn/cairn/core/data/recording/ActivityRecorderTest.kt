@@ -301,7 +301,7 @@ class ActivityRecorderTest {
             val recorder = recorder(core)
             recorder.start(ActivityType.RUN).getOrThrow()
             recorder.setVisible(true)
-            recorder.setKeepCpuAwake(true)
+            recorder.updateSettings { it.copy(keepCpuAwake = true) }
             recorder.pause()
             recorder.resume()
             recorder.setVisible(false)
@@ -311,7 +311,7 @@ class ActivityRecorderTest {
                     TrackingMode.BATCHED to false,
                     TrackingMode.REALTIME to false,
                     TrackingMode.REALTIME to true,
-                    TrackingMode.IDLE to true,
+                    TrackingMode.IDLE to false,
                     TrackingMode.REALTIME to true,
                     TrackingMode.BATCHED to true,
                     TrackingMode.OFF to false,
@@ -323,7 +323,49 @@ class ActivityRecorderTest {
                     .activeRecording()
                     .executeAsOneOrNull(),
             )
-            assertTrue(recorder.keepCpuAwake.first())
+            assertTrue(recorder.settings.value.keepCpuAwake)
+            // The choice outlives the app.
+            assertTrue(recorder(core).settings.value.keepCpuAwake)
+        }
+
+    @Test
+    fun warmsUpThePositionWhileTheRecordScreenShows() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.setVisible(true)
+            assertEquals(listOf(TrackingMode.WARMUP to false), device.modes)
+            val here = LocationFix(clock.ms, 48.0, 11.0, accuracyM = 4.0)
+            device.onFixes?.invoke(listOf(here))
+            assertEquals(here, recorder.standby.value)
+            // A position from the networks does not push the satellites' aside.
+            device.onFixes?.invoke(listOf(here.copy(timeMs = clock.ms + 1000, approximate = true)))
+            assertEquals(here, recorder.standby.value)
+            recorder.start(ActivityType.RUN).getOrThrow()
+            assertNull(recorder.standby.value)
+            recorder.discard()
+            recorder.setVisible(false)
+            assertEquals(
+                listOf(TrackingMode.WARMUP, TrackingMode.REALTIME, TrackingMode.WARMUP, TrackingMode.OFF),
+                device.modes.map { it.first },
+            )
+        }
+
+    @Test
+    fun keepsTheDisplayOnOnlyWhileRecordingOnScreen() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.updateSettings { it.copy(keepScreenOn = true) }
+            recorder.setVisible(true)
+            assertEquals(false, recorder.screenWanted.value)
+            recorder.start(ActivityType.RUN).getOrThrow()
+            assertEquals(true, recorder.screenWanted.value)
+            recorder.pause()
+            assertEquals(false, recorder.screenWanted.value)
+            recorder.resume()
+            recorder.setVisible(false)
+            assertEquals(false, recorder.screenWanted.value)
         }
 
     @Test

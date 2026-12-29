@@ -32,6 +32,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.opencairn.cairn.core.domain.model.ActivityType
+import org.opencairn.cairn.core.domain.model.LocationFix
+import org.opencairn.cairn.core.domain.repository.RecorderHint
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
 import org.opencairn.cairn.ui.design.components.SportIcon
 import org.opencairn.cairn.ui.design.components.label
@@ -40,6 +42,11 @@ import org.opencairn.cairn.ui.design.format.Formatters
 import org.opencairn.cairn.ui.design.resources.Res
 import org.opencairn.cairn.ui.design.resources.nav_record
 import org.opencairn.cairn.ui.design.resources.record_add_leg
+import org.opencairn.cairn.ui.design.resources.record_gps_accuracy
+import org.opencairn.cairn.ui.design.resources.record_gps_waiting
+import org.opencairn.cairn.ui.design.resources.record_hint_allow
+import org.opencairn.cairn.ui.design.resources.record_hint_battery
+import org.opencairn.cairn.ui.design.resources.record_hint_notifications
 import org.opencairn.cairn.ui.design.resources.record_location_off
 import org.opencairn.cairn.ui.design.resources.record_multisport
 import org.opencairn.cairn.ui.design.resources.record_multisport_hint
@@ -60,6 +67,7 @@ import org.opencairn.cairn.ui.design.resources.record_token_text
 import org.opencairn.cairn.ui.design.resources.record_triathlon
 import org.opencairn.cairn.ui.design.resources.record_uploaded
 import org.opencairn.cairn.ui.design.resources.record_view_activity
+import kotlin.math.roundToInt
 
 /**
  * The record tab: choose a sport and start, or follow the recording in progress; below either,
@@ -136,8 +144,18 @@ private fun Setup(
         }
 
         // Asked for when starting; the hint follows only after a refusal.
-        RecorderReadiness.NO_PERMISSION, RecorderReadiness.READY -> {}
+        RecorderReadiness.NO_PERMISSION -> {}
+
+        RecorderReadiness.READY -> {
+            val standby by vm.standby.collectAsStateWithLifecycle()
+            Text(
+                gpsStatus(standby),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
+    state.abilities.hints.forEach { hint -> HintCard(hint, vm) }
     Button(onClick = vm::start, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(Res.string.record_start), style = MaterialTheme.typography.titleMedium)
     }
@@ -193,6 +211,34 @@ internal fun SportChips(
                 leadingIcon = { SportIcon(sport, modifier = Modifier.size(18.dp)) },
             )
         }
+    }
+}
+
+/** How well the position is known: the satellites' accuracy, or that they are still searched. */
+@Composable
+internal fun gpsStatus(fix: LocationFix?): String {
+    // An approximate position is on the map, but the track waits for the satellites.
+    val accuracy = fix?.takeUnless { it.approximate }?.accuracyM
+    return if (accuracy == null) {
+        stringResource(Res.string.record_gps_waiting)
+    } else {
+        stringResource(Res.string.record_gps_accuracy, accuracy.roundToInt())
+    }
+}
+
+@Composable
+private fun HintCard(
+    hint: RecorderHint,
+    vm: RecordViewModel,
+) {
+    val (text, button) =
+        when (hint) {
+            RecorderHint.NOTIFICATIONS_OFF -> Res.string.record_hint_notifications to Res.string.record_hint_allow
+            RecorderHint.BATTERY_RESTRICTED -> Res.string.record_hint_battery to Res.string.record_open_settings
+        }
+    InfoCard {
+        Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = { vm.resolveHint(hint) }) { Text(stringResource(button)) }
     }
 }
 

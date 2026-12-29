@@ -87,13 +87,9 @@ class RecordingEngine {
      */
     fun accept(fix: LocationFix): RecordedPoint? {
         if (!active) return null
-        if (fix.approximate) {
-            // Only shown, and only as long as the satellites have nothing newer.
-            val known = newest
-            if (known == null || known.approximate || fix.timeMs - known.timeMs > STALE_FIX_MS) newest = fix
-            return null
-        }
-        newest = fix
+        newest = newerFix(newest, fix)
+        // An approximate fix is only shown.
+        if (fix.approximate) return null
         val last = lastKept
         val usable =
             running &&
@@ -204,9 +200,6 @@ class RecordingEngine {
     }
 
     private companion object {
-        /** A satellite fix older than this no longer says where the device is. */
-        const val STALE_FIX_MS = 30_000L
-
         /** A fix less accurate than this says too little about where the device is. */
         const val MAX_ACCURACY_M = 50.0
 

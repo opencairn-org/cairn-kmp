@@ -16,6 +16,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.location.LocationCompat
@@ -32,6 +33,7 @@ import kotlinx.coroutines.withContext
 import org.opencairn.cairn.R
 import org.opencairn.cairn.core.common.logger
 import org.opencairn.cairn.core.domain.model.LocationFix
+import org.opencairn.cairn.core.domain.repository.RecorderHint
 import org.opencairn.cairn.core.domain.repository.RecorderPlatform
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
 import org.opencairn.cairn.core.domain.repository.TrackingMode
@@ -74,9 +76,9 @@ class AndroidRecorderPlatform(
     var mode = TrackingMode.OFF
         private set
 
-    /** Set by the activity on screen: asks the user and reports whether the position may be used. */
+    /** Set by the activity on screen: asks the user for permissions and reports which were given. */
     @Volatile
-    var permissionRequest: ((onResult: (Boolean) -> Unit) -> Unit)? = null
+    var permissionRequest: ((wanted: List<String>, onResult: (Map<String, Boolean>) -> Unit) -> Unit)? = null
 
     @Volatile
     override var onFixes: (suspend (List<LocationFix>) -> Unit)? = null
@@ -170,10 +172,61 @@ class AndroidRecorderPlatform(
 
     override suspend fun requestPermission(): Boolean {
         if (hasPermission()) return true
-        val ask = permissionRequest ?: return false
-        val answer = CompletableDeferred<Boolean>()
-        withContext(Dispatchers.Main) { ask { answer.complete(it) } }
-        return answer.await() && hasPermission()
+        val wanted =
+            buildList {
+                // Android grants the exact position only when the rough one is asked for with it.
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                // With it, for showing the notification of a running recording.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        return ask(wanted) && hasPermission()
+    }
+
+    /** False when no activity is on screen to ask with. */
+    private suspend fun ask(wanted: List<String>): Boolean {
+        val request = permissionRequest ?: return false
+        val answer = CompletableDeferred<Unit>()
+        withContext(Dispatchers.Main) { request(wanted) { answer.complete(Unit) } }
+        answer.await()
+        return true
+    }
+
+    override fun hints(): Set<RecorderHint> =
+        buildSet {
+            if (!NotificationManagerCompat.from(app).areNotificationsEnabled()) add(RecorderHint.NOTIFICATIONS_OFF)
+            val power = app.getSystemService(PowerManager::class.java)
+            val exempt = power?.isIgnoringBatteryOptimizations(app.packageName) != false
+            if (!exempt && Build.MANUFACTURER.lowercase() in EAGER_MAKES) add(RecorderHint.BATTERY_RESTRICTED)
+        }
+
+    override suspend fun resolve(hint: RecorderHint) {
+        when (hint) {
+            RecorderHint.NOTIFICATIONS_OFF -> {
+                if (Build.VERSION.SDK_INT >=
+                    Build.VERSION_CODES.TIRAMISU
+                ) {
+                    ask(listOf(Manifest.permission.POST_NOTIFICATIONS))
+                }
+                // Android asks only so often; after that the switch is in the settings.
+                if (RecorderHint.NOTIFICATIONS_OFF in hints()) {
+                    startFromApp(
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName),
+                    )
+                }
+            }
+
+            // The app's own page: "battery" there offers running without restrictions.
+            RecorderHint.BATTERY_RESTRICTED -> {
+                startFromApp(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", app.packageName, null),
+                    ),
+                )
+            }
+        }
     }
 
     override fun openSettings() {
@@ -200,35 +253,68 @@ class AndroidRecorderPlatform(
     ) {
         if (applied == mode to keepCpuAwake) return
         applied = mode to keepCpuAwake
-        val service = Intent(app, RecordingService::class.java)
-        if (mode == TrackingMode.OFF) {
-            locations?.removeUpdates(listener)
-            app.stopService(service)
-            serviceShowsPaused = null
-        } else {
-            // Started (or told to redraw its notification) only when that changes: both happen
-            // while the user is in the app, which is the only time Android allows it.
-            val paused = mode == TrackingMode.IDLE
-            if (serviceShowsPaused != paused) {
-                serviceShowsPaused = paused
-                startService(service)
-            }
-            if (paused) {
-                locations?.removeUpdates(listener)
-            } else {
-                // With the processor kept awake there is nothing to gain from batches.
-                requestFixes(batched = mode == TrackingMode.BATCHED && !keepCpuAwake)
-            }
+        showService(mode)
+        when (mode) {
+            TrackingMode.OFF, TrackingMode.IDLE -> locations?.removeUpdates(listener)
+
+            TrackingMode.WARMUP, TrackingMode.REALTIME -> requestFixes(batched = false)
+
+            // With the processor kept awake there is nothing to gain from batches.
+            TrackingMode.BATCHED -> requestFixes(batched = !keepCpuAwake)
         }
-        // Only for the eyes: on screen, and while the satellites have nothing to say.
-        val silent = SystemClock.elapsedRealtime() - satellitesAtMs > SATELLITES_SILENT_MS
-        setApproximate(mode == TrackingMode.REALTIME && silent)
-        if (keepCpuAwake && (mode == TrackingMode.BATCHED || mode == TrackingMode.REALTIME)) {
+        main.removeCallbacks(watchSatellites)
+        watchSatellites.run()
+        val recording = mode == TrackingMode.BATCHED || mode == TrackingMode.REALTIME
+        if (keepCpuAwake && recording) {
             wakeLock.acquire(MAX_AWAKE_MS)
         } else if (wakeLock.isHeld) {
             wakeLock.release()
         }
     }
+
+    /**
+     * The service runs from the start of a recording to its end. It is started while the user is
+     * in the app, the only time Android allows it.
+     */
+    private fun showService(mode: TrackingMode) {
+        val service = Intent(app, RecordingService::class.java)
+        if (mode == TrackingMode.OFF || mode == TrackingMode.WARMUP) {
+            if (serviceShowsPaused != null) app.stopService(service)
+            serviceShowsPaused = null
+            return
+        }
+        val paused = mode == TrackingMode.IDLE
+        val shown = serviceShowsPaused
+        serviceShowsPaused = paused
+        when {
+            shown == null -> startService(service)
+
+            // Already running: its notification is redrawn from here, which Android allows at
+            // any time (a pause from the notification or by itself comes with the display off).
+            shown != paused -> redrawNotification(paused)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun redrawNotification(paused: Boolean) {
+        val notifications = NotificationManagerCompat.from(app)
+        if (!notifications.areNotificationsEnabled()) return
+        notifications.notify(RecordingService.NOTIFICATION_ID, recordingNotification(app, paused))
+    }
+
+    /**
+     * Only for the eyes: on screen, and while the satellites have nothing to say. Looked at again
+     * every few seconds, so a tunnel or a walk indoors shows up too.
+     */
+    private val watchSatellites: Runnable =
+        object : Runnable {
+            override fun run() {
+                val onScreen = mode == TrackingMode.REALTIME || mode == TrackingMode.WARMUP
+                val silent = SystemClock.elapsedRealtime() - satellitesAtMs > SATELLITES_SILENT_MS
+                setApproximate(onScreen && silent)
+                if (onScreen) main.postDelayed(this, SATELLITES_WATCH_MS)
+            }
+        }
 
     private fun startService(service: Intent) {
         try {
@@ -390,7 +476,25 @@ class AndroidRecorderPlatform(
 
         /** Without a satellite position for this long, the approximate one is shown again. */
         const val SATELLITES_SILENT_MS = 15_000L
+        const val SATELLITES_WATCH_MS = 5_000L
         const val NEVER = Long.MIN_VALUE / 2
+
+        /** Makes whose phones are known to end apps with the display off (dontkillmyapp.com). */
+        val EAGER_MAKES =
+            setOf(
+                "xiaomi",
+                "redmi",
+                "poco",
+                "huawei",
+                "honor",
+                "oneplus",
+                "oppo",
+                "realme",
+                "vivo",
+                "samsung",
+                "meizu",
+                "asus",
+            )
         const val BATCH_DELAY_MS = 30_000L
         const val MAX_AWAKE_MS = 24 * 60 * 60 * 1000L
         const val NANOS_PER_MS = 1_000_000L

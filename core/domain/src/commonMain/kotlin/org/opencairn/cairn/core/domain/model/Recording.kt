@@ -68,6 +68,14 @@ data class TimerChange(
 
 enum class RecorderState { RECORDING, PAUSED }
 
+/** The user's choices for recording; they belong to the device, not to an account. */
+data class RecordingSettings(
+    /** Uses more battery; for phones that lose fixes with the display off. */
+    val keepCpuAwake: Boolean = false,
+    /** The display stays on while the record screen shows a running recording. */
+    val keepScreenOn: Boolean = false,
+)
+
 /** A timer that the screen can advance by itself: [at] needs no new value from the recorder. */
 data class TimerReading(
     val accumulatedMs: Long,

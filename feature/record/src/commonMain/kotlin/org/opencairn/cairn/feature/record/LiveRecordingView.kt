@@ -50,8 +50,7 @@ import org.opencairn.cairn.ui.design.resources.record_discard_title
 import org.opencairn.cairn.ui.design.resources.record_distance
 import org.opencairn.cairn.ui.design.resources.record_export
 import org.opencairn.cairn.ui.design.resources.record_finish
-import org.opencairn.cairn.ui.design.resources.record_gps_accuracy
-import org.opencairn.cairn.ui.design.resources.record_gps_waiting
+import org.opencairn.cairn.ui.design.resources.record_gps_lost
 import org.opencairn.cairn.ui.design.resources.record_lap
 import org.opencairn.cairn.ui.design.resources.record_lap_distance
 import org.opencairn.cairn.ui.design.resources.record_lap_time
@@ -86,7 +85,7 @@ internal fun LiveRecordingView(
 ) {
     val recording = live.state == RecorderState.RECORDING
     val now = currentTimeMs(ticking = recording)
-    Header(live)
+    Header(live, now)
     Text(
         formatters.clock(live.timer.at(now).milliseconds),
         style = MaterialTheme.typography.displayLarge,
@@ -121,7 +120,10 @@ internal fun LiveRecordingView(
 }
 
 @Composable
-private fun Header(live: LiveRecording) {
+private fun Header(
+    live: LiveRecording,
+    now: Long,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SportIcon(live.sport, modifier = Modifier.size(28.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -139,16 +141,14 @@ private fun Header(live: LiveRecording) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // An approximate position is on the map, but the track still waits for the satellites.
-        val accuracy = live.lastFix?.takeUnless { it.approximate }?.accuracyM
+        // While recording a position arrives every second: a long silence means the signal is gone.
+        val fix = live.lastFix
+        val lost =
+            live.state == RecorderState.RECORDING && fix != null && !fix.approximate && now - fix.timeMs > GPS_LOST_MS
         Text(
-            if (accuracy == null) {
-                stringResource(Res.string.record_gps_waiting)
-            } else {
-                stringResource(Res.string.record_gps_accuracy, accuracy.roundToInt())
-            },
+            if (lost) stringResource(Res.string.record_gps_lost) else gpsStatus(fix),
+            color = if (lost) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -305,3 +305,4 @@ private fun currentTimeMs(ticking: Boolean): Long {
 }
 
 private const val TICK_MS = 1000L
+private const val GPS_LOST_MS = 10_000L

@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.opencairn.cairn.core.domain.model.ActivityType
 import org.opencairn.cairn.core.domain.model.RecorderState
+import org.opencairn.cairn.core.domain.repository.RecorderHint
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -244,6 +245,21 @@ class RecordViewModelTest {
                 advanceUntilIdle()
                 assertTrue(
                     vm.state.value.uploaded
+                        .isEmpty(),
+                )
+            }
+        }
+
+    @Test
+    fun pointsOutWhatMaySpoilARecordingUntilItIsResolved() =
+        runTest(dispatcher) {
+            recorder.hints = setOf(RecorderHint.NOTIFICATIONS_OFF)
+            model { vm ->
+                assertEquals(setOf(RecorderHint.NOTIFICATIONS_OFF), vm.state.value.abilities.hints)
+                vm.resolveHint(RecorderHint.NOTIFICATIONS_OFF)
+                advanceUntilIdle()
+                assertTrue(
+                    vm.state.value.abilities.hints
                         .isEmpty(),
                 )
             }

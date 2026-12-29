@@ -4,4 +4,7 @@
     <string name="recording_paused">Aufzeichnung pausiert</string>
     <string name="recording_open">Tippen, um Cairn zu öffnen</string>
     <string name="recording_share">Aufzeichnung teilen</string>
+    <string name="recording_pause">Pause</string>
+    <string name="recording_resume">Fortsetzen</string>
+    <string name="recording_lap">Runde</string>
 </resources>

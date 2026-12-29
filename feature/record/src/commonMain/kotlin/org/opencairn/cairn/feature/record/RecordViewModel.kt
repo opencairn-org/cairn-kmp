@@ -12,8 +12,10 @@ import kotlinx.coroutines.launch
 import org.opencairn.cairn.core.domain.model.ActivityType
 import org.opencairn.cairn.core.domain.model.GeoPoint
 import org.opencairn.cairn.core.domain.model.LiveRecording
+import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.PendingRecording
 import org.opencairn.cairn.core.domain.repository.ActivityRecorder
+import org.opencairn.cairn.core.domain.repository.RecorderHint
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
 import org.opencairn.cairn.core.domain.repository.SessionRepository
 
@@ -66,6 +68,8 @@ data class RecordAbilities(
     val uploadAllowed: Boolean = true,
     /** The server offers the browser sign-in, so the app can ask for the permission itself. */
     val canSignInAgain: Boolean = false,
+    /** What may spoil a recording on this device; shown before the start. */
+    val hints: Set<RecorderHint> = emptySet(),
 )
 
 data class RecordUiState(
@@ -105,20 +109,25 @@ class RecordViewModel(
     /** Changes every few seconds while recording, so it is kept out of [state]. */
     val track: StateFlow<List<GeoPoint>> get() = recorder.trackPoints
 
+    /** Where the device is before a recording starts; see [ActivityRecorder.standby]. */
+    val standby: StateFlow<LocationFix?> get() = recorder.standby
+
     init {
         refresh()
     }
 
     /** Asks again what the device and the sign-in allow (the user may come back from the settings). */
     fun refresh() {
-        local.update { it.copy(abilities = it.abilities.copy(readiness = recorder.readiness())) }
+        local.update {
+            it.copy(abilities = it.abilities.copy(readiness = recorder.readiness(), hints = recorder.hints()))
+        }
         viewModelScope.launch {
             val multisport = recorder.multisportAvailable()
             val allowed = recorder.uploadAllowed()
             val oauth = session.activeServer()?.oauthEnabled == true
             local.update {
                 it.copy(
-                    abilities = RecordAbilities(recorder.readiness(), multisport, allowed, oauth),
+                    abilities = RecordAbilities(recorder.readiness(), multisport, allowed, oauth, recorder.hints()),
                     setup = if (multisport) it.setup else it.setup.copy(multisport = false),
                 )
             }
@@ -150,7 +159,7 @@ class RecordViewModel(
                 return@busy RecordNotice.PERMISSION_DENIED
             }
             val readiness = recorder.readiness()
-            local.update { it.copy(abilities = it.abilities.copy(readiness = readiness)) }
+            local.update { it.copy(abilities = it.abilities.copy(readiness = readiness, hints = recorder.hints())) }
             if (readiness != RecorderReadiness.READY) return@busy null
             val setup = local.value.setup
             val legs = if (setup.multisport) setup.legs else listOf(setup.sport)
@@ -185,6 +194,12 @@ class RecordViewModel(
     fun dismissNotice() = local.update { it.copy(notice = null) }
 
     fun openDeviceSettings() = recorder.openDeviceSettings()
+
+    fun resolveHint(hint: RecorderHint) =
+        act {
+            recorder.resolveHint(hint)
+            local.update { it.copy(abilities = it.abilities.copy(hints = recorder.hints())) }
+        }
 
     /** Signs in once more so the server grants the permission to upload, then sends what waits. */
     fun signInAgain() =

@@ -38,6 +38,8 @@ import org.opencairn.cairn.ui.design.resources.settings_devices
 import org.opencairn.cairn.ui.design.resources.settings_format
 import org.opencairn.cairn.ui.design.resources.settings_keep_awake
 import org.opencairn.cairn.ui.design.resources.settings_keep_awake_hint
+import org.opencairn.cairn.ui.design.resources.settings_keep_screen_on
+import org.opencairn.cairn.ui.design.resources.settings_keep_screen_on_hint
 import org.opencairn.cairn.ui.design.resources.settings_locale_default
 import org.opencairn.cairn.ui.design.resources.settings_recording
 import org.opencairn.cairn.ui.design.resources.settings_server
@@ -94,12 +96,7 @@ fun SettingsScreen(
             OutlinedButton(onClick = onApproveDevice) { Text(stringResource(Res.string.approve_device_title)) }
             recording?.let {
                 Section(Res.string.settings_recording)
-                SwitchRow(
-                    Res.string.settings_keep_awake,
-                    Res.string.settings_keep_awake_hint,
-                    it.keepCpuAwake,
-                    it.onChange,
-                )
+                RecordingSwitches(it)
             }
             updates?.let {
                 Section(Res.string.settings_updates)
@@ -112,6 +109,21 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun RecordingSwitches(recording: RecordingSetting) {
+    val settings = recording.settings
+    SwitchRow(
+        Res.string.settings_keep_screen_on,
+        Res.string.settings_keep_screen_on_hint,
+        settings.keepScreenOn,
+    ) { on -> recording.onChange { it.copy(keepScreenOn = on) } }
+    SwitchRow(
+        Res.string.settings_keep_awake,
+        Res.string.settings_keep_awake_hint,
+        settings.keepCpuAwake,
+    ) { on -> recording.onChange { it.copy(keepCpuAwake = on) } }
 }
 
 @Composable

@@ -32,11 +32,14 @@ import org.opencairn.cairn.core.domain.model.RecordedPoint
 import org.opencairn.cairn.core.domain.model.RecorderState
 import org.opencairn.cairn.core.domain.model.RecordingEvent
 import org.opencairn.cairn.core.domain.model.RecordingEventKind
+import org.opencairn.cairn.core.domain.model.RecordingSettings
 import org.opencairn.cairn.core.domain.model.UploadFailure
 import org.opencairn.cairn.core.domain.recording.RecordingEngine
 import org.opencairn.cairn.core.domain.recording.TrackBuffer
+import org.opencairn.cairn.core.domain.recording.newerFix
 import org.opencairn.cairn.core.domain.recording.summarizeRecording
 import org.opencairn.cairn.core.domain.repository.ActivityRecorder
+import org.opencairn.cairn.core.domain.repository.RecorderHint
 import org.opencairn.cairn.core.domain.repository.RecorderPlatform
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
 import org.opencairn.cairn.core.domain.repository.TrackingMode
@@ -71,7 +74,9 @@ class ActivityRecorderImpl(
     private var visible = false
     private var trackPublishedAtMs = 0L
 
-    @Volatile private var keepAwake = false
+    private val settingsState = MutableStateFlow(RecordingSettings())
+    private val standbyState = MutableStateFlow<LocationFix?>(null)
+    private val screenState = MutableStateFlow(false)
     private val track = TrackBuffer()
     private val liveState = MutableStateFlow<LiveRecording?>(null)
     private val trackState = MutableStateFlow<List<GeoPoint>>(emptyList())
@@ -115,27 +120,34 @@ class ActivityRecorderImpl(
             }
         }
 
-    override val keepCpuAwake: Flow<Boolean> =
-        db.settingsQueries
-            .byKey(KEEP_AWAKE)
-            .asFlow()
-            .mapToOneOrNull(dispatchers.io)
-            .map { it == "true" }
-            .distinctUntilChanged()
+    override val settings: StateFlow<RecordingSettings> = settingsState.asStateFlow()
+    override val standby: StateFlow<LocationFix?> = standbyState.asStateFlow()
+    override val screenWanted: StateFlow<Boolean> = screenState.asStateFlow()
 
     init {
         platform.onFixes = ::onFixes
         background.launch { platform.online.collect { uploadPending() } }
-        background.launch { keepCpuAwake.collect { keepAwake = it } }
+        background.launch {
+            val stored = io { SETTING_KEYS.associateWith { db.settingsQueries.byKey(it).executeAsOneOrNull() } }
+            mutex.withLock {
+                settingsState.value = settingsFrom(stored)
+                if (current != null) applyMode()
+            }
+        }
     }
 
-    override suspend fun setKeepCpuAwake(on: Boolean) {
-        withContext(dispatchers.io) { db.settingsQueries.put(KEEP_AWAKE, on.toString()) }
+    override suspend fun updateSettings(change: (RecordingSettings) -> RecordingSettings) {
         mutex.withLock {
-            keepAwake = on
+            val wanted = change(settingsState.value)
+            io { db.transaction { settingsTo(wanted).forEach { (key, value) -> db.settingsQueries.put(key, value) } } }
+            settingsState.value = wanted
             applyMode()
         }
     }
+
+    override fun hints(): Set<RecorderHint> = platform.hints()
+
+    override suspend fun resolveHint(hint: RecorderHint) = platform.resolve(hint)
 
     override fun readiness(): RecorderReadiness = platform.readiness()
 
@@ -302,7 +314,12 @@ class ActivityRecorderImpl(
     /** Called by the platform with new fixes, oldest first; returns once they are stored. */
     private suspend fun onFixes(fixes: List<LocationFix>) {
         mutex.withLock {
-            val recording = current ?: return
+            val recording = current
+            if (recording == null) {
+                // Warming up: only where the device is, for the screen.
+                fixes.lastOrNull()?.let { standbyState.value = newerFix(standbyState.value, it) }
+                return
+            }
             for (fix in fixes) {
                 val kept = recording.engine.accept(fix) ?: continue
                 recording.unsaved += kept
@@ -361,12 +378,33 @@ class ActivityRecorderImpl(
         val state = current?.engine?.snapshot()?.state
         val mode =
             when {
-                state == null -> TrackingMode.OFF
-                state == RecorderState.PAUSED -> TrackingMode.IDLE
-                visible -> TrackingMode.REALTIME
-                else -> TrackingMode.BATCHED
+                state == null -> {
+                    if (visible &&
+                        platform.readiness() == RecorderReadiness.READY
+                    ) {
+                        TrackingMode.WARMUP
+                    } else {
+                        TrackingMode.OFF
+                    }
+                }
+
+                state == RecorderState.PAUSED -> {
+                    TrackingMode.IDLE
+                }
+
+                visible -> {
+                    TrackingMode.REALTIME
+                }
+
+                else -> {
+                    TrackingMode.BATCHED
+                }
             }
-        platform.setTracking(mode, keepCpuAwake = mode != TrackingMode.OFF && keepAwake)
+        if (mode != TrackingMode.WARMUP) standbyState.value = null
+        val settings = settingsState.value
+        screenState.value = settings.keepScreenOn && visible && state == RecorderState.RECORDING
+        val recording = mode == TrackingMode.BATCHED || mode == TrackingMode.REALTIME
+        platform.setTracking(mode, keepCpuAwake = recording && settings.keepCpuAwake)
     }
 
     override suspend fun uploadPending() {
@@ -440,11 +478,25 @@ class ActivityRecorderImpl(
 
     private companion object {
         const val KEEP_AWAKE = "recording.keep_cpu_awake"
+        const val KEEP_SCREEN_ON = "recording.keep_screen_on"
         const val MULTISPORT_SINCE = "0.8.0"
         const val SAVE_INTERVAL_MS = 5_000L
         const val TRACK_INTERVAL_MS = 3_000L
         const val MS_PER_SECOND = 1000L
         const val ID_RADIX = 36
+        val SETTING_KEYS = listOf(KEEP_AWAKE, KEEP_SCREEN_ON)
+
+        fun settingsFrom(stored: Map<String, String?>) =
+            RecordingSettings(
+                keepCpuAwake = stored[KEEP_AWAKE] == "true",
+                keepScreenOn = stored[KEEP_SCREEN_ON] == "true",
+            )
+
+        fun settingsTo(settings: RecordingSettings): Map<String, String> =
+            mapOf(
+                KEEP_AWAKE to settings.keepCpuAwake.toString(),
+                KEEP_SCREEN_ON to settings.keepScreenOn.toString(),
+            )
     }
 }
 

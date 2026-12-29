@@ -5,4 +5,7 @@
     <string name="recording_paused">Recording paused</string>
     <string name="recording_open">Tap to open Cairn</string>
     <string name="recording_share">Share recording</string>
+    <string name="recording_pause">Pause</string>
+    <string name="recording_resume">Resume</string>
+    <string name="recording_lap">Lap</string>
 </resources>

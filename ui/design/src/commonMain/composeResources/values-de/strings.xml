@@ -334,4 +334,10 @@
     <string name="settings_keep_awake_hint">Braucht mehr Akku. Nur einschalten, wenn Aufzeichnungen bei ausgeschaltetem Display Lücken haben.</string>
     <string name="multisport_badge">Multisport</string>
     <string name="multisport_leg_of">Abschnitt %1$d von %2$d</string>
+    <string name="record_gps_lost">GPS-Signal verloren</string>
+    <string name="record_hint_notifications">Benachrichtigungen sind für Cairn ausgeschaltet. Eine Aufzeichnung läuft auch ohne sie, aber nichts auf dem Telefon zeigt, dass sie läuft.</string>
+    <string name="record_hint_allow">Erlauben</string>
+    <string name="record_hint_battery">Telefone dieses Herstellers beenden Apps gern, sobald das Display aus ist. Erlaube Cairn, den Akku ohne Einschränkung zu nutzen, sonst können Aufzeichnungen Lücken haben.</string>
+    <string name="settings_keep_screen_on">Display beim Aufzeichnen anlassen</string>
+    <string name="settings_keep_screen_on_hint">Nur solange der Aufzeichnungsbildschirm eine laufende Aufzeichnung zeigt. Braucht mehr Akku.</string>
 </resources>

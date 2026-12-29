@@ -555,9 +555,9 @@ private fun AppNavDisplay(
                         val updateSetting =
                             UpdateSetting(updateCheck) { on -> scope.launch { updates.setCheckEnabled(on) } }
                         val recorder = graph.recorder
-                        val keepAwake by recorder.keepCpuAwake.collectAsStateWithLifecycle(initialValue = false)
+                        val recording by recorder.settings.collectAsStateWithLifecycle()
                         val recordingSetting =
-                            RecordingSetting(keepAwake) { on -> scope.launch { recorder.setKeepCpuAwake(on) } }
+                            RecordingSetting(recording) { change -> scope.launch { recorder.updateSettings(change) } }
                         SettingsScreen(
                             settingsViewModel(),
                             user,
