@@ -165,7 +165,10 @@ private fun Setup(
     Button(onClick = vm::start, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(Res.string.record_start), style = MaterialTheme.typography.titleMedium)
     }
-    FieldsButton(state.settings.fields, live = null, vm)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FieldsButton(state.settings.fields, live = null, vm)
+        SensorsButton(vm)
+    }
     if (state.abilities.readiness == RecorderReadiness.READY) {
         val standby by vm.standby.collectAsStateWithLifecycle()
         OfflineMaps(here = standby?.let { GeoPoint(it.latitude, it.longitude) })

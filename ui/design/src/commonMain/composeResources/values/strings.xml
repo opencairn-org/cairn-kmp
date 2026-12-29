@@ -381,4 +381,17 @@
     <string name="offline_map_progress">%1$d %%</string>
     <string name="offline_map_delete">Delete</string>
     <string name="offline_map_failed">Saved maps are not available on this device.</string>
+    <string name="record_heart_rate">Heart rate</string>
+    <string name="record_cadence">Cadence</string>
+    <string name="record_power">Power</string>
+    <string name="sensors_title">Sensors</string>
+    <string name="sensors_title_count">Sensors (%1$d of %2$d connected)</string>
+    <string name="sensors_hint">Heart rate, cadence and power from Bluetooth sensors. A sensor you add is used for every recording, whenever it is in reach.</string>
+    <string name="sensors_search">Search for sensors</string>
+    <string name="sensors_searching">Searching…</string>
+    <string name="sensors_none_found">Nothing found yet. Wake the sensor up: put the strap on, or turn the crank.</string>
+    <string name="sensors_add">Add</string>
+    <string name="sensors_remove">Remove</string>
+    <string name="sensors_connected">Connected</string>
+    <string name="sensors_waiting">Not in reach</string>
 </resources>

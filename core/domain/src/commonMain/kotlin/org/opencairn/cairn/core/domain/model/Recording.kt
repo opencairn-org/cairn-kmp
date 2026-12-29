@@ -14,6 +14,29 @@ data class LocationFix(
     val speedMps: Double? = null,
     val accuracyM: Double? = null,
     val approximate: Boolean = false,
+    /** What the sensors said at that moment: beats, turns or steps per minute, watts. */
+    val heartRate: Int? = null,
+    val cadence: Int? = null,
+    val powerW: Int? = null,
+)
+
+/** A Bluetooth sensor; [address] tells it apart from others of its kind. */
+data class SensorDevice(
+    val address: String,
+    val name: String,
+    val connected: Boolean = false,
+)
+
+/** The sensors of the recorder: the ones the user chose, the ones a search found, the last values. */
+data class SensorStatus(
+    /** False where the device has no Bluetooth the recorder can use. */
+    val available: Boolean = false,
+    val chosen: List<SensorDevice> = emptyList(),
+    val found: List<SensorDevice> = emptyList(),
+    val searching: Boolean = false,
+    val heartRate: Int? = null,
+    val cadence: Int? = null,
+    val powerW: Int? = null,
 )
 
 enum class RecordingEventKind { START, PAUSE, RESUME, LAP, LEG, FINISH }
@@ -121,6 +144,11 @@ enum class DataField {
     ELAPSED,
     ASCENT,
     ALTITUDE,
+
+    /** From a Bluetooth sensor. */
+    HEART_RATE,
+    CADENCE,
+    POWER,
     ;
 
     companion object {

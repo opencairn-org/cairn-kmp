@@ -1,0 +1,4 @@
+-- 4 → 5: a point keeps what the Bluetooth sensors said at its moment.
+ALTER TABLE recording_point ADD COLUMN heart_rate INTEGER;
+ALTER TABLE recording_point ADD COLUMN cadence INTEGER;
+ALTER TABLE recording_point ADD COLUMN power_w INTEGER;

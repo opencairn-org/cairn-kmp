@@ -18,6 +18,8 @@ import org.opencairn.cairn.core.domain.model.PendingRecording
 import org.opencairn.cairn.core.domain.model.RecordingEdit
 import org.opencairn.cairn.core.domain.model.RecordingReview
 import org.opencairn.cairn.core.domain.model.RecordingSettings
+import org.opencairn.cairn.core.domain.model.SensorDevice
+import org.opencairn.cairn.core.domain.model.SensorStatus
 import org.opencairn.cairn.core.domain.repository.ActivityRecorder
 import org.opencairn.cairn.core.domain.repository.RecorderHint
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
@@ -143,6 +145,15 @@ class RecordViewModel(
 
     /** Where the device is before a recording starts; see [ActivityRecorder.standby]. */
     val standby: StateFlow<LocationFix?> get() = recorder.standby
+
+    /** The Bluetooth sensors and their last values; they change too often for the screen's state. */
+    val sensors: StateFlow<SensorStatus> get() = recorder.sensors
+
+    fun searchSensors() = act { recorder.searchSensors() }
+
+    fun addSensor(device: SensorDevice) = act { recorder.addSensor(device) }
+
+    fun removeSensor(address: String) = act { recorder.removeSensor(address) }
 
     init {
         refresh()

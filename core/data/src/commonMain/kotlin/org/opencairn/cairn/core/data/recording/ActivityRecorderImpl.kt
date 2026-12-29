@@ -38,6 +38,8 @@ import org.opencairn.cairn.core.domain.model.RecordingEvent
 import org.opencairn.cairn.core.domain.model.RecordingEventKind
 import org.opencairn.cairn.core.domain.model.RecordingReview
 import org.opencairn.cairn.core.domain.model.RecordingSettings
+import org.opencairn.cairn.core.domain.model.SensorDevice
+import org.opencairn.cairn.core.domain.model.SensorStatus
 import org.opencairn.cairn.core.domain.model.UploadFailure
 import org.opencairn.cairn.core.domain.recording.AutoPauseDetector
 import org.opencairn.cairn.core.domain.recording.AutoPauseSignal
@@ -152,10 +154,37 @@ class ActivityRecorderImpl(
         background.launch { platform.online.collect { uploadPending() } }
         background.launch {
             val stored = io { SETTING_KEYS.associateWith { db.settingsQueries.byKey(it).executeAsOneOrNull() } }
+            val chosen = sensorsFrom(io { db.settingsQueries.byKey(SENSORS).executeAsOneOrNull() })
+            if (chosen.isNotEmpty()) platform.setSensors(chosen)
             mutex.withLock {
                 settingsState.value = settingsFrom(stored)
                 if (current != null) applyMode()
             }
+        }
+    }
+
+    override val sensors: StateFlow<SensorStatus> get() = platform.sensors
+
+    override suspend fun searchSensors() {
+        platform.searchSensors()
+    }
+
+    override suspend fun addSensor(device: SensorDevice) =
+        chooseSensors { chosen -> chosen.filterNot { it.address == device.address } + device.copy(connected = false) }
+
+    override suspend fun removeSensor(address: String) =
+        chooseSensors { chosen ->
+            chosen.filterNot {
+                it.address ==
+                    address
+            }
+        }
+
+    private suspend fun chooseSensors(change: (List<SensorDevice>) -> List<SensorDevice>) {
+        mutex.withLock {
+            val wanted = change(sensorsFrom(io { db.settingsQueries.byKey(SENSORS).executeAsOneOrNull() }))
+            io { db.settingsQueries.put(SENSORS, sensorsTo(wanted)) }
+            platform.setSensors(wanted)
         }
     }
 
@@ -485,6 +514,9 @@ class ActivityRecorderImpl(
                         fix.speedMps,
                         fix.accuracyM,
                         point.distanceM,
+                        fix.heartRate?.toLong(),
+                        fix.cadence?.toLong(),
+                        fix.powerW?.toLong(),
                     )
                 }
             }
@@ -626,6 +658,17 @@ class ActivityRecorderImpl(
         const val CUE_INTERVAL = "recording.cue_interval_m"
         const val CUE_VOICE = "recording.cue_voice"
         const val FIELDS = "recording.fields"
+        const val SENSORS = "recording.sensors"
+
+        /** One sensor a line: its address, a tab, its name. */
+        fun sensorsFrom(stored: String?): List<SensorDevice> =
+            stored.orEmpty().lines().filter { it.isNotBlank() }.map { line ->
+                SensorDevice(line.substringBefore('\t'), line.substringAfter('\t', missingDelimiterValue = ""))
+            }
+
+        fun sensorsTo(sensors: List<SensorDevice>): String =
+            sensors.joinToString("\n") { it.address + "\t" + it.name.replace('\t', ' ').replace('\n', ' ') }
+
         val SETTING_KEYS = listOf(KEEP_AWAKE, KEEP_SCREEN_ON, AUTO_PAUSE, CUE_INTERVAL, CUE_VOICE, FIELDS)
         val RECORDING_MODES = setOf(TrackingMode.BATCHED, TrackingMode.UNBATCHED, TrackingMode.REALTIME)
 
@@ -667,7 +710,20 @@ private fun org.opencairn.cairn.core.database.EventsOf.toEvent() =
     RecordingEvent(RecordingEventKind.valueOf(kind), time_ms, sport?.let { ActivityType.fromWire(it) })
 
 private fun org.opencairn.cairn.core.database.PointsOf.toPoint() =
-    RecordedPoint(LocationFix(time_ms, latitude, longitude, altitude_m, speed_mps, accuracy_m), distance_m)
+    RecordedPoint(
+        LocationFix(
+            time_ms,
+            latitude,
+            longitude,
+            altitude_m,
+            speed_mps,
+            accuracy_m,
+            heartRate = heart_rate?.toInt(),
+            cadence = cadence?.toInt(),
+            powerW = power_w?.toInt(),
+        ),
+        distance_m,
+    )
 
 /**
  * Whether [version] (`0.8.1`, `v0.8.0-rc1`, …) is at least [minimum]; an unknown version is not.

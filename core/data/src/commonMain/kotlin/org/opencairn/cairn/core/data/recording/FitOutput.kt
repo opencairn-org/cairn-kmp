@@ -7,6 +7,7 @@ internal enum class FitType(
     val invalid: Long,
 ) {
     ENUM(1, 0x00, 0xFF),
+    U8(1, 0x02, 0xFF),
     U16(2, 0x84, 0xFFFF),
     S32(4, 0x85, 0x7FFFFFFF),
     U32(4, 0x86, 0xFFFFFFFF),

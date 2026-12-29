@@ -22,6 +22,7 @@ import org.opencairn.cairn.core.domain.model.RecorderState
 import org.opencairn.cairn.core.domain.model.RecordingCue
 import org.opencairn.cairn.core.domain.model.RecordingEdit
 import org.opencairn.cairn.core.domain.model.RecordingSettings
+import org.opencairn.cairn.core.domain.model.SensorDevice
 import org.opencairn.cairn.core.domain.model.UploadFailure
 import org.opencairn.cairn.core.domain.repository.RecorderPlatform
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
@@ -42,6 +43,11 @@ private class FakeDevice : RecorderPlatform {
     override var onFixes: (suspend (List<LocationFix>) -> Unit)? = null
     val modes = ArrayList<Pair<TrackingMode, Boolean>>()
     var shared: Pair<String, ByteArray>? = null
+    var chosenSensors = emptyList<SensorDevice>()
+
+    override fun setSensors(chosen: List<SensorDevice>) {
+        chosenSensors = chosen
+    }
 
     override fun readiness() = RecorderReadiness.READY
 
@@ -544,6 +550,58 @@ class ActivityRecorderTest {
                     .recordingInReview()
                     .executeAsOneOrNull(),
             )
+        }
+
+    @Test
+    fun theChosenSensorsAreKeptAndGivenToTheDevice() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.addSensor(SensorDevice("AA:BB", "Strap", connected = true))
+            recorder.addSensor(SensorDevice("CC:DD", "Power\tmeter"))
+            // Adding one twice keeps it once; what the device says about the connection is not kept.
+            recorder.addSensor(SensorDevice("AA:BB", "Chest strap"))
+            assertEquals(
+                listOf(SensorDevice("CC:DD", "Power meter"), SensorDevice("AA:BB", "Chest strap")),
+                device.chosenSensors,
+            )
+            recorder.removeSensor("CC:DD")
+            assertEquals(listOf(SensorDevice("AA:BB", "Chest strap")), device.chosenSensors)
+
+            // The app starts again: the device hears of the sensors without the user doing anything.
+            device.chosenSensors = emptyList()
+            recorder(core)
+            assertEquals(listOf(SensorDevice("AA:BB", "Chest strap")), device.chosenSensors)
+        }
+
+    @Test
+    fun whatTheSensorsSaidIsKeptWithThePoint() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.start(ActivityType.RIDE).getOrThrow()
+            val sink = checkNotNull(device.onFixes)
+            sink(
+                listOf(
+                    LocationFix(
+                        clock.now().toEpochMilliseconds(),
+                        47.0,
+                        8.0,
+                        accuracyM = 3.0,
+                        heartRate = 141,
+                        powerW = 230,
+                    ),
+                ),
+            )
+            recorder.finish().getOrThrow()
+            val fix =
+                checkNotNull(recorder.review.value)
+                    .activity.points
+                    .single()
+                    .fix
+            assertEquals(141, fix.heartRate)
+            assertEquals(230, fix.powerW)
+            assertNull(fix.cadence)
         }
 }
 

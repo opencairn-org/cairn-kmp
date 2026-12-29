@@ -92,7 +92,8 @@ internal fun LiveRecordingView(
         style = MaterialTheme.typography.displayLarge,
         modifier = Modifier.fillMaxWidth(),
     )
-    FieldTiles(live, now, state.settings.fields, formatters)
+    val sensors by vm.sensors.collectAsStateWithLifecycle()
+    FieldTiles(live, now, state.settings.fields, formatters, sensors)
     LapTable(live, formatters)
     LiveMap(vm, live.lastFix)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -118,6 +119,7 @@ internal fun LiveRecordingView(
             Text(stringResource(Res.string.record_export))
         }
         FieldsButton(state.settings.fields, live, vm)
+        SensorsButton(vm)
         if (!recording) DiscardButton(onConfirm = vm::discard)
     }
 }

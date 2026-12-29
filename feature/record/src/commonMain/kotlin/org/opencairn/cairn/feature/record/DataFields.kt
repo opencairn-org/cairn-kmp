@@ -20,6 +20,7 @@ import org.opencairn.cairn.core.domain.model.LiveLap
 import org.opencairn.cairn.core.domain.model.LiveRecording
 import org.opencairn.cairn.core.domain.model.Meters
 import org.opencairn.cairn.core.domain.model.MetersPerSecond
+import org.opencairn.cairn.core.domain.model.SensorStatus
 import org.opencairn.cairn.ui.design.components.StatTile
 import org.opencairn.cairn.ui.design.format.Formatters
 import org.opencairn.cairn.ui.design.resources.Res
@@ -27,9 +28,11 @@ import org.opencairn.cairn.ui.design.resources.record_altitude
 import org.opencairn.cairn.ui.design.resources.record_ascent
 import org.opencairn.cairn.ui.design.resources.record_average_pace
 import org.opencairn.cairn.ui.design.resources.record_average_speed
+import org.opencairn.cairn.ui.design.resources.record_cadence
 import org.opencairn.cairn.ui.design.resources.record_distance
 import org.opencairn.cairn.ui.design.resources.record_fields
 import org.opencairn.cairn.ui.design.resources.record_fields_hint
+import org.opencairn.cairn.ui.design.resources.record_heart_rate
 import org.opencairn.cairn.ui.design.resources.record_lap_distance
 import org.opencairn.cairn.ui.design.resources.record_lap_n
 import org.opencairn.cairn.ui.design.resources.record_lap_pace
@@ -39,6 +42,7 @@ import org.opencairn.cairn.ui.design.resources.record_laps
 import org.opencairn.cairn.ui.design.resources.record_leg_time
 import org.opencairn.cairn.ui.design.resources.record_ok
 import org.opencairn.cairn.ui.design.resources.record_pace
+import org.opencairn.cairn.ui.design.resources.record_power
 import org.opencairn.cairn.ui.design.resources.record_speed
 import org.opencairn.cairn.ui.design.resources.record_time
 import kotlin.time.Duration.Companion.milliseconds
@@ -68,13 +72,14 @@ internal fun FieldTiles(
     now: Long,
     fields: List<DataField>,
     formatters: Formatters,
+    sensors: SensorStatus,
 ) {
     fields.chunked(2).forEach { pair ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             pair.forEach { field ->
                 StatTile(
                     fieldLabel(field, live),
-                    fieldValue(field, live, now, formatters),
+                    sensorValue(field, sensors) ?: fieldValue(field, live, now, formatters),
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -126,8 +131,44 @@ private fun fieldLabel(
         DataField.ALTITUDE -> {
             stringResource(Res.string.record_altitude)
         }
+
+        DataField.HEART_RATE -> {
+            stringResource(Res.string.record_heart_rate)
+        }
+
+        DataField.CADENCE -> {
+            stringResource(Res.string.record_cadence)
+        }
+
+        DataField.POWER -> {
+            stringResource(Res.string.record_power)
+        }
     }
 }
+
+private fun lapValue(
+    field: DataField,
+    live: LiveRecording,
+    now: Long,
+    formatters: Formatters,
+): String? =
+    when (field) {
+        DataField.LAP_TIME -> formatters.clock(live.lapTimer.at(now).milliseconds)
+        DataField.LAP_DISTANCE -> formatters.distance(Meters(live.lapDistanceM))
+        else -> formatters.rate(live.sport, live.lapDistanceM, live.lapTimer.at(now))
+    }
+
+/** What a sensor says right now; null for a value that does not come from one. */
+private fun sensorValue(
+    field: DataField,
+    sensors: SensorStatus,
+): String? =
+    when (field) {
+        DataField.HEART_RATE -> sensors.heartRate?.toString() ?: NO_VALUE
+        DataField.CADENCE -> sensors.cadence?.toString() ?: NO_VALUE
+        DataField.POWER -> sensors.powerW?.let { "$it W" } ?: NO_VALUE
+        else -> null
+    }
 
 private fun fieldValue(
     field: DataField,
@@ -148,16 +189,8 @@ private fun fieldValue(
             formatters.rate(live.sport, live.distanceM, live.timer.at(now))
         }
 
-        DataField.LAP_TIME -> {
-            formatters.clock(live.lapTimer.at(now).milliseconds)
-        }
-
-        DataField.LAP_DISTANCE -> {
-            formatters.distance(Meters(live.lapDistanceM))
-        }
-
-        DataField.LAP_SPEED -> {
-            formatters.rate(live.sport, live.lapDistanceM, live.lapTimer.at(now))
+        DataField.LAP_TIME, DataField.LAP_DISTANCE, DataField.LAP_SPEED -> {
+            lapValue(field, live, now, formatters)
         }
 
         DataField.ELAPSED -> {
@@ -174,6 +207,11 @@ private fun fieldValue(
                 ?.takeUnless { it.approximate }
                 ?.altitudeM
                 ?.let { formatters.elevation(Meters(it)) }
+        }
+
+        // The rest comes from a sensor: see sensorValue.
+        else -> {
+            null
         }
     } ?: NO_VALUE
 

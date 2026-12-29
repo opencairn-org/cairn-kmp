@@ -27,6 +27,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -34,6 +35,8 @@ import org.opencairn.cairn.R
 import org.opencairn.cairn.core.common.logger
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.RecordingCue
+import org.opencairn.cairn.core.domain.model.SensorDevice
+import org.opencairn.cairn.core.domain.model.SensorStatus
 import org.opencairn.cairn.core.domain.repository.RecorderHint
 import org.opencairn.cairn.core.domain.repository.RecorderPlatform
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
@@ -69,6 +72,20 @@ class AndroidRecorderPlatform(
     }
 
     private val cues = RecordingCues(app)
+    private val ble = BleSensors(app)
+
+    override val sensors: StateFlow<SensorStatus> get() = ble.status
+
+    override fun setSensors(chosen: List<SensorDevice>) {
+        ble.setChosen(chosen)
+    }
+
+    override suspend fun searchSensors(): Boolean {
+        ask(ble.permissions)
+        // A sensor chosen before the permission was there can be connected now.
+        ble.setChosen(ble.status.value.chosen)
+        return ble.search()
+    }
 
     override fun announce(
         cue: RecordingCue,
@@ -146,7 +163,7 @@ class AndroidRecorderPlatform(
         approximate: Boolean,
     ) {
         val sink = onFixes ?: return
-        val fixes = batch.map { it.toFix(approximate) }.sortedBy { it.timeMs }
+        val fixes = batch.map { ble.stamp(it.toFix(approximate)) }.sortedBy { it.timeMs }
         runBlocking { sink(fixes) }
     }
 
@@ -275,6 +292,7 @@ class AndroidRecorderPlatform(
             TrackingMode.BATCHED -> requestFixes(batched = !keepCpuAwake)
         }
         if (mode == TrackingMode.OFF) cues.release()
+        ble.setActive(mode != TrackingMode.OFF)
         main.removeCallbacks(watchSatellites)
         watchSatellites.run()
         // The recorder asks for it only while it records.

@@ -42,6 +42,10 @@ CREATE TABLE recording_point (
   speed_mps REAL,
   accuracy_m REAL,
   distance_m REAL NOT NULL,
+  -- What the Bluetooth sensors said then: per minute, per minute, watts.
+  heart_rate INTEGER,
+  cadence INTEGER,
+  power_w INTEGER,
   PRIMARY KEY (recording_id, time_ms)
 );
 
@@ -86,11 +90,11 @@ deleteEvents:
 DELETE FROM recording_event WHERE recording_id = ?;
 
 insertPoint:
-INSERT OR REPLACE INTO recording_point(recording_id, time_ms, latitude, longitude, altitude_m, speed_mps, accuracy_m, distance_m)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO recording_point(recording_id, time_ms, latitude, longitude, altitude_m, speed_mps, accuracy_m, distance_m, heart_rate, cadence, power_w)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 pointsOf:
-SELECT time_ms, latitude, longitude, altitude_m, speed_mps, accuracy_m, distance_m FROM recording_point
+SELECT time_ms, latitude, longitude, altitude_m, speed_mps, accuracy_m, distance_m, heart_rate, cadence, power_w FROM recording_point
 WHERE recording_id = ? ORDER BY time_ms;
 
 deletePoints:

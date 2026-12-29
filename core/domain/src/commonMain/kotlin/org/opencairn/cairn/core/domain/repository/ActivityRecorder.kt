@@ -13,6 +13,8 @@ import org.opencairn.cairn.core.domain.model.RecordingCue
 import org.opencairn.cairn.core.domain.model.RecordingEdit
 import org.opencairn.cairn.core.domain.model.RecordingReview
 import org.opencairn.cairn.core.domain.model.RecordingSettings
+import org.opencairn.cairn.core.domain.model.SensorDevice
+import org.opencairn.cairn.core.domain.model.SensorStatus
 
 /**
  * Records an activity on this device and hands it to the server. Recording needs no connection:
@@ -51,6 +53,17 @@ interface ActivityRecorder {
 
     /** What on this device may get in the way of a recording, for the screen to point out. */
     fun hints(): Set<RecorderHint> = emptySet()
+
+    /** The Bluetooth sensors (heart rate, cadence, power) and what they say right now. */
+    val sensors: StateFlow<SensorStatus> get() = NO_SENSORS
+
+    /** Looks for sensors nearby for a while; what it finds shows in [sensors]. */
+    suspend fun searchSensors() = Unit
+
+    /** Uses [device] for every recording from now on. */
+    suspend fun addSensor(device: SensorDevice) = Unit
+
+    suspend fun removeSensor(address: String) = Unit
 
     /** Asks the user, or opens the system's settings, to get [hint] out of the way. */
     suspend fun resolveHint(hint: RecorderHint) = Unit
@@ -120,6 +133,7 @@ interface ActivityRecorder {
 private val NO_FIX = MutableStateFlow<LocationFix?>(null)
 private val NO_SCREEN = MutableStateFlow(false)
 private val NO_REVIEW = MutableStateFlow<RecordingReview?>(null)
+private val NO_SENSORS = MutableStateFlow(SensorStatus())
 
 /** Things that do not stop a recording from starting but may spoil it. */
 enum class RecorderHint {
@@ -188,6 +202,15 @@ interface RecorderPlatform {
         mode: TrackingMode,
         keepCpuAwake: Boolean,
     )
+
+    /** The sensors and their last values; a fix the platform hands over carries the values of its moment. */
+    val sensors: StateFlow<SensorStatus> get() = NO_SENSORS
+
+    /** The sensors to hold a connection to while the position source is on. */
+    fun setSensors(chosen: List<SensorDevice>) = Unit
+
+    /** Asks for what a search needs and looks for sensors for a while; false when it could not. */
+    suspend fun searchSensors(): Boolean = false
 
     /** Tells the user about [cue]: spoken when [voice], else by a vibration. */
     fun announce(

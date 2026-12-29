@@ -29,7 +29,10 @@ fun encodeFit(
         fitTime(activity.startMs),
         fitTime(activity.startMs),
     )
-    listOf(EVENT, RECORD, LAP, SESSION, ACTIVITY).forEach(out::define)
+    // The sensors' fields are only in the file when a sensor was there: a recording without one
+    // is byte for byte what it was before sensors were supported.
+    val sensors = activity.points.any { it.fix.heartRate != null || it.fix.cadence != null || it.fix.powerW != null }
+    listOf(EVENT, if (sensors) RECORD_SENSORS else RECORD, LAP, SESSION, ACTIVITY).forEach(out::define)
 
     // Everything in time order. At equal times: a stop, the lap and the session it ends, then
     // the start of what follows.
@@ -40,7 +43,7 @@ fun encodeFit(
         val second = fitTime(point.fix.timeMs)
         if (second == lastSecond) continue // FIT times are whole seconds; one record per second
         lastSecond = second
-        entries += Entry(point.fix.timeMs, ORDER_RECORD) { record(point) }
+        entries += Entry(point.fix.timeMs, ORDER_RECORD) { record(point, sensors) }
     }
     var lapIndex = 0
     activity.legs.forEachIndexed { legIndex, leg ->
@@ -75,19 +78,32 @@ private class Entry(
 private fun FitOutput.timer(change: TimerChange) =
     data(EVENT, fitTime(change.timeMs), EVENT_TIMER, if (change.running) EVENT_TYPE_START else EVENT_TYPE_STOP_ALL)
 
-private fun FitOutput.record(point: RecordedPoint) {
+private fun FitOutput.record(
+    point: RecordedPoint,
+    sensors: Boolean,
+) {
     val fix = point.fix
+    val position =
+        arrayOf(
+            fitTime(fix.timeMs),
+            semicircles(fix.latitude),
+            semicircles(fix.longitude),
+            fix.altitudeM
+                ?.let { ((it + ALTITUDE_OFFSET_M) * ALTITUDE_SCALE).roundToLong() }
+                ?.takeIf { it in 0 until U16_INVALID },
+            (point.distanceM * DISTANCE_SCALE).roundToLong(),
+            fix.speedMps?.let { (it * SPEED_SCALE).roundToLong() }?.takeIf { it in 0 until U16_INVALID },
+        )
+    if (!sensors) {
+        data(RECORD, *position)
+        return
+    }
     data(
-        RECORD,
-        fitTime(fix.timeMs),
-        semicircles(fix.latitude),
-        semicircles(fix.longitude),
-        fix.altitudeM?.let { ((it + ALTITUDE_OFFSET_M) * ALTITUDE_SCALE).roundToLong() }?.takeIf {
-            it in
-                0 until U16_INVALID
-        },
-        (point.distanceM * DISTANCE_SCALE).roundToLong(),
-        fix.speedMps?.let { (it * SPEED_SCALE).roundToLong() }?.takeIf { it in 0 until U16_INVALID },
+        RECORD_SENSORS,
+        *position,
+        fix.heartRate?.toLong()?.takeIf { it in 0 until U8_INVALID },
+        fix.cadence?.toLong()?.takeIf { it in 0 until U8_INVALID },
+        fix.powerW?.toLong()?.takeIf { it in 0 until U16_INVALID },
     )
 }
 
@@ -191,6 +207,7 @@ private const val ALTITUDE_SCALE = 5.0
 private const val DISTANCE_SCALE = 100.0
 private const val SPEED_SCALE = 1000.0
 private const val U16_INVALID = 0xFFFFL
+private const val U8_INVALID = 0xFFL
 
 private const val FILE_TYPE_ACTIVITY = 4L
 private const val MANUFACTURER_DEVELOPMENT = 255L
@@ -230,6 +247,22 @@ private val RECORD =
         2 to FitType.U16,
         5 to FitType.U32,
         6 to FitType.U16,
+    )
+
+// The same local type as RECORD: a file has one or the other. Heart rate, cadence, power.
+private val RECORD_SENSORS =
+    FitMessage(
+        2,
+        20,
+        TIMESTAMP to FitType.U32,
+        0 to FitType.S32,
+        1 to FitType.S32,
+        2 to FitType.U16,
+        5 to FitType.U32,
+        6 to FitType.U16,
+        3 to FitType.U8,
+        4 to FitType.U8,
+        7 to FitType.U16,
     )
 private val LAP =
     FitMessage(

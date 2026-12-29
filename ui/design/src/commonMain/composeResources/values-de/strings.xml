@@ -378,4 +378,17 @@
     <string name="offline_map_progress">%1$d %%</string>
     <string name="offline_map_delete">Löschen</string>
     <string name="offline_map_failed">Gespeicherte Karten gibt es auf diesem Gerät nicht.</string>
+    <string name="record_heart_rate">Herzfrequenz</string>
+    <string name="record_cadence">Trittfrequenz</string>
+    <string name="record_power">Leistung</string>
+    <string name="sensors_title">Sensoren</string>
+    <string name="sensors_title_count">Sensoren (%1$d von %2$d verbunden)</string>
+    <string name="sensors_hint">Herzfrequenz, Trittfrequenz und Leistung von Bluetooth-Sensoren. Ein hinzugefügter Sensor wird bei jeder Aufzeichnung verwendet, sobald er in Reichweite ist.</string>
+    <string name="sensors_search">Sensoren suchen</string>
+    <string name="sensors_searching">Suche läuft…</string>
+    <string name="sensors_none_found">Noch nichts gefunden. Wecke den Sensor auf: Gurt anlegen oder die Kurbel drehen.</string>
+    <string name="sensors_add">Hinzufügen</string>
+    <string name="sensors_remove">Entfernen</string>
+    <string name="sensors_connected">Verbunden</string>
+    <string name="sensors_waiting">Nicht in Reichweite</string>
 </resources>

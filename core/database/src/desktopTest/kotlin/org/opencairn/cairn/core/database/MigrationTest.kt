@@ -45,7 +45,7 @@ class MigrationTest {
         assertNull(recordings.activeRecording().executeAsOneOrNull())
         recordings.insertRecording("r1", "a", 1_000, "transition,ride")
         recordings.insertEvent("r1", 0, "START", 1_000, "swim")
-        recordings.insertPoint("r1", 1_500, 47.0, 8.0, null, 1.2, 4.0, 0.0)
+        recordings.insertPoint("r1", 1_500, 47.0, 8.0, null, 1.2, 4.0, 0.0, 140, null, null)
         assertEquals("transition,ride", recordings.activeRecording().executeAsOne().plan)
         assertEquals(1, recordings.pointsOf("r1").executeAsList().size)
         recordings.finishRecording(byteArrayOf(1, 2), "swim", 12.5, 9_000, "Morning swim", "r1")
@@ -65,6 +65,6 @@ class MigrationTest {
         db.settingsQueries.put("k", "v")
         db.settingsQueries.remove("k")
         assertNull(db.settingsQueries.byKey("k").executeAsOneOrNull())
-        assertEquals(4L, CairnDb.Schema.version)
+        assertEquals(5L, CairnDb.Schema.version)
     }
 }
