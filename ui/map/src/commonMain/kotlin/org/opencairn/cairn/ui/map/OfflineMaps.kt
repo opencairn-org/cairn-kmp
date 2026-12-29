@@ -68,7 +68,8 @@ fun OfflineMaps(
     here: GeoPoint?,
     modifier: Modifier = Modifier,
 ) {
-    val storage = remember { runCatching { DefaultMapRuntime.instance.offlineStorage }.getOrNull() }
+    // Nothing is shown where the map library cannot keep maps (no map runtime on this device).
+    val storage = remember { runCatching { DefaultMapRuntime.instance.offlineStorage }.getOrNull() } ?: return
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(Res.string.offline_map_title), style = MaterialTheme.typography.titleMedium)
         Text(
@@ -76,11 +77,7 @@ fun OfflineMaps(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (storage == null) {
-            Text(stringResource(Res.string.offline_map_failed), style = MaterialTheme.typography.bodySmall)
-        } else {
-            Areas(storage, here)
-        }
+        Areas(storage, here)
     }
 }
 
