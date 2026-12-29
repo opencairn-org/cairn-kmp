@@ -113,7 +113,7 @@ private fun overlap(
 ): Long = (minOf(b, to) - maxOf(a, from)).coerceAtLeast(0)
 
 /** Distance covered up to a moment, from the cumulative distance on the kept points. */
-private class DistanceAt(
+internal class DistanceAt(
     private val points: List<RecordedPoint>,
 ) {
     /** The distance on the last point at or before [timeMs]; 0 before the first point. */

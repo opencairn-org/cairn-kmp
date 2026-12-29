@@ -1,34 +1,28 @@
 package org.opencairn.cairn.android
 
-import android.Manifest
-import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import org.opencairn.cairn.app.CairnApp
 
 class MainActivity : ComponentActivity() {
-    private var permissionAnswer: ((Boolean) -> Unit)? = null
+    private var permissionAnswer: ((Map<String, Boolean>) -> Unit)? = null
 
     private val permissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-            permissionAnswer?.invoke(granted[Manifest.permission.ACCESS_FINE_LOCATION] == true)
+            permissionAnswer?.invoke(granted)
             permissionAnswer = null
         }
 
-    /** Asks for the position and, with it, for showing the notification of a running recording. */
-    private val askForPermissions: ((Boolean) -> Unit) -> Unit = { onResult ->
+    private val askForPermissions: (List<String>, (Map<String, Boolean>) -> Unit) -> Unit = { wanted, onResult ->
         permissionAnswer = onResult
-        val wanted =
-            buildList {
-                // Android grants the exact position only when the rough one is asked for with it.
-                add(Manifest.permission.ACCESS_FINE_LOCATION)
-                add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
-            }
         permissions.launch(wanted.toTypedArray())
     }
 
@@ -39,6 +33,17 @@ class MainActivity : ComponentActivity() {
         app.authFlowFactory.registerActivity(this)
         app.recorderPlatform.permissionRequest = askForPermissions
         setContent { CairnApp(app.graph) }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                app.graph.recorder.screenWanted.collect { on ->
+                    if (on) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+            }
+        }
     }
 
     override fun onStart() {
@@ -51,7 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         val app = application as CairnApplication
         if (app.recorderPlatform.permissionRequest === askForPermissions) app.recorderPlatform.permissionRequest = null
-        permissionAnswer?.invoke(false)
+        permissionAnswer?.invoke(emptyMap())
         permissionAnswer = null
         super.onDestroy()
     }

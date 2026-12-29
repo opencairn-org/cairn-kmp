@@ -31,6 +31,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import org.opencairn.cairn.core.domain.model.ActivityType
+import org.opencairn.cairn.core.domain.model.DataField
 import org.opencairn.cairn.core.domain.model.GeoPoint
 import org.opencairn.cairn.core.domain.model.LiveRecording
 import org.opencairn.cairn.core.domain.model.LocationFix
@@ -49,9 +50,9 @@ import org.opencairn.cairn.ui.design.resources.record_discard_text
 import org.opencairn.cairn.ui.design.resources.record_discard_title
 import org.opencairn.cairn.ui.design.resources.record_distance
 import org.opencairn.cairn.ui.design.resources.record_export
+import org.opencairn.cairn.ui.design.resources.record_fields
 import org.opencairn.cairn.ui.design.resources.record_finish
-import org.opencairn.cairn.ui.design.resources.record_gps_accuracy
-import org.opencairn.cairn.ui.design.resources.record_gps_waiting
+import org.opencairn.cairn.ui.design.resources.record_gps_lost
 import org.opencairn.cairn.ui.design.resources.record_lap
 import org.opencairn.cairn.ui.design.resources.record_lap_distance
 import org.opencairn.cairn.ui.design.resources.record_lap_time
@@ -66,6 +67,7 @@ import org.opencairn.cairn.ui.design.resources.record_pace
 import org.opencairn.cairn.ui.design.resources.record_pause
 import org.opencairn.cairn.ui.design.resources.record_resume
 import org.opencairn.cairn.ui.design.resources.record_speed
+import org.opencairn.cairn.ui.design.resources.record_state_auto_paused
 import org.opencairn.cairn.ui.design.resources.record_state_paused
 import org.opencairn.cairn.ui.design.resources.record_state_recording
 import org.opencairn.cairn.ui.design.resources.record_time
@@ -75,8 +77,6 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
 /** Sports people follow by pace rather than speed. */
-private val PACE_SPORTS = setOf(ActivityType.RUN, ActivityType.WALK, ActivityType.HIKE)
-
 @Composable
 internal fun LiveRecordingView(
     live: LiveRecording,
@@ -86,13 +86,15 @@ internal fun LiveRecordingView(
 ) {
     val recording = live.state == RecorderState.RECORDING
     val now = currentTimeMs(ticking = recording)
-    Header(live)
+    Header(live, now)
     Text(
         formatters.clock(live.timer.at(now).milliseconds),
         style = MaterialTheme.typography.displayLarge,
         modifier = Modifier.fillMaxWidth(),
     )
-    Stats(live, now, formatters)
+    val sensors by vm.sensors.collectAsStateWithLifecycle()
+    FieldTiles(live, now, state.settings.fields, formatters, sensors)
+    LapTable(live, formatters)
     LiveMap(vm, live.lastFix)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
         if (recording) {
@@ -116,22 +118,27 @@ internal fun LiveRecordingView(
         TextButton(onClick = { vm.export(null) }, enabled = !state.busy) {
             Text(stringResource(Res.string.record_export))
         }
+        FieldsButton(state.settings.fields, live, vm)
+        SensorsButton(vm)
         if (!recording) DiscardButton(onConfirm = vm::discard)
     }
 }
 
 @Composable
-private fun Header(live: LiveRecording) {
+private fun Header(
+    live: LiveRecording,
+    now: Long,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SportIcon(live.sport, modifier = Modifier.size(28.dp))
         Column(modifier = Modifier.weight(1f)) {
             val leg = if (live.legIndex > 1) " · " + stringResource(Res.string.record_leg, live.legIndex) else ""
             Text(live.sport.label() + leg, style = MaterialTheme.typography.titleMedium)
             val status =
-                if (live.state == RecorderState.RECORDING) {
-                    Res.string.record_state_recording
-                } else {
-                    Res.string.record_state_paused
+                when {
+                    live.state == RecorderState.RECORDING -> Res.string.record_state_recording
+                    live.autoPaused -> Res.string.record_state_auto_paused
+                    else -> Res.string.record_state_paused
                 }
             Text(
                 stringResource(status),
@@ -139,50 +146,15 @@ private fun Header(live: LiveRecording) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // An approximate position is on the map, but the track still waits for the satellites.
-        val accuracy = live.lastFix?.takeUnless { it.approximate }?.accuracyM
+        // While recording a position arrives every second: a long silence means the signal is gone.
+        val fix = live.lastFix
+        val lost =
+            live.state == RecorderState.RECORDING && fix != null && !fix.approximate && now - fix.timeMs > GPS_LOST_MS
         Text(
-            if (accuracy == null) {
-                stringResource(Res.string.record_gps_waiting)
-            } else {
-                stringResource(Res.string.record_gps_accuracy, accuracy.roundToInt())
-            },
+            if (lost) stringResource(Res.string.record_gps_lost) else gpsStatus(fix),
+            color = if (lost) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-@Composable
-private fun Stats(
-    live: LiveRecording,
-    now: Long,
-    formatters: Formatters,
-) {
-    val speed = live.speedMps?.let { MetersPerSecond(it) }
-    val tiles =
-        buildList {
-            add(stringResource(Res.string.record_distance) to formatters.distance(Meters(live.distanceM)))
-            if (live.sport in PACE_SPORTS) {
-                add(stringResource(Res.string.record_pace) to (speed?.let { formatters.pace(it) } ?: "--"))
-            } else {
-                add(stringResource(Res.string.record_speed) to (speed?.let { formatters.speed(it) } ?: "--"))
-            }
-            val lapTime = formatters.clock(live.lapTimer.at(now).milliseconds)
-            add(stringResource(Res.string.record_lap_time, live.lapIndex) to lapTime)
-            add(stringResource(Res.string.record_lap_distance) to formatters.distance(Meters(live.lapDistanceM)))
-            if (live.legIndex > 1) {
-                val legTime = formatters.clock(live.legTimer.at(now).milliseconds)
-                add(stringResource(Res.string.record_leg_time) to legTime)
-            } else {
-                add(stringResource(Res.string.record_time) to formatters.clock((now - live.startedAtMs).milliseconds))
-            }
-            add(stringResource(Res.string.record_ascent) to formatters.elevation(Meters(live.ascentM)))
-        }
-    tiles.chunked(2).forEach { pair ->
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            pair.forEach { (label, value) -> StatTile(label, value, modifier = Modifier.weight(1f)) }
-        }
     }
 }
 
@@ -210,6 +182,17 @@ private fun LiveMap(
             position = here,
         )
     }
+}
+
+@Composable
+internal fun FieldsButton(
+    fields: List<DataField>,
+    live: LiveRecording?,
+    vm: RecordViewModel,
+) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { choosing = true }) { Text(stringResource(Res.string.record_fields)) }
+    if (choosing) FieldsDialog(fields, live, onChange = vm::setFields, onDismiss = { choosing = false })
 }
 
 /** One tap moves on to the planned sport; anything else is picked from the list. */
@@ -248,11 +231,12 @@ internal fun SportPickerDialog(
     title: String,
     onPick: (ActivityType) -> Unit,
     onDismiss: () -> Unit,
+    sports: List<ActivityType> = LEG_SPORTS,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { SportChips(LEG_SPORTS, selected = null, onPick = onPick) },
+        text = { SportChips(sports, selected = null, onPick = onPick) },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.record_cancel)) } },
     )
@@ -305,3 +289,4 @@ private fun currentTimeMs(ticking: Boolean): Long {
 }
 
 private const val TICK_MS = 1000L
+private const val GPS_LOST_MS = 10_000L

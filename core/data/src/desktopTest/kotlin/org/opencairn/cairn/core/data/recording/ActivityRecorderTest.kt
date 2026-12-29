@@ -2,6 +2,8 @@ package org.opencairn.cairn.core.data.recording
 
 import cairn.v1.GetInstanceInfoResponse
 import cairn.v1.PresignActivityUploadResponse
+import cairn.v1.UpdateActivityRequest
+import cairn.v1.UpdateActivityResponse
 import cairn.v1.UploadActivityRequest
 import cairn.v1.UploadActivityResponse
 import io.ktor.http.HttpStatusCode
@@ -13,8 +15,14 @@ import kotlinx.coroutines.test.runTest
 import org.opencairn.cairn.core.data.FakeCore
 import org.opencairn.cairn.core.data.Reply
 import org.opencairn.cairn.core.domain.model.ActivityType
+import org.opencairn.cairn.core.domain.model.CUE_KILOMETRE_M
+import org.opencairn.cairn.core.domain.model.CUE_MILE_M
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.RecorderState
+import org.opencairn.cairn.core.domain.model.RecordingCue
+import org.opencairn.cairn.core.domain.model.RecordingEdit
+import org.opencairn.cairn.core.domain.model.RecordingSettings
+import org.opencairn.cairn.core.domain.model.SensorDevice
 import org.opencairn.cairn.core.domain.model.UploadFailure
 import org.opencairn.cairn.core.domain.repository.RecorderPlatform
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
@@ -35,6 +43,11 @@ private class FakeDevice : RecorderPlatform {
     override var onFixes: (suspend (List<LocationFix>) -> Unit)? = null
     val modes = ArrayList<Pair<TrackingMode, Boolean>>()
     var shared: Pair<String, ByteArray>? = null
+    var chosenSensors = emptyList<SensorDevice>()
+
+    override fun setSensors(chosen: List<SensorDevice>) {
+        chosenSensors = chosen
+    }
 
     override fun readiness() = RecorderReadiness.READY
 
@@ -47,6 +60,15 @@ private class FakeDevice : RecorderPlatform {
         keepCpuAwake: Boolean,
     ) {
         if (modes.lastOrNull() != mode to keepCpuAwake) modes += mode to keepCpuAwake
+    }
+
+    val cues = ArrayList<Pair<RecordingCue, Boolean>>()
+
+    override fun announce(
+        cue: RecordingCue,
+        voice: Boolean,
+    ) {
+        cues += cue to voice
     }
 
     override fun utcOffsetSeconds(atMs: Long) = 3600
@@ -106,6 +128,7 @@ class ActivityRecorderTest {
     /** Ends the recording and waits for the upload attempt the finish starts. */
     private suspend fun ActivityRecorderImpl.finishAndWait() {
         finish().getOrThrow()
+        saveReview(RecordingEdit()).getOrThrow()
         uploadPending()
     }
 
@@ -301,7 +324,7 @@ class ActivityRecorderTest {
             val recorder = recorder(core)
             recorder.start(ActivityType.RUN).getOrThrow()
             recorder.setVisible(true)
-            recorder.setKeepCpuAwake(true)
+            recorder.updateSettings { it.copy(keepCpuAwake = true) }
             recorder.pause()
             recorder.resume()
             recorder.setVisible(false)
@@ -311,7 +334,7 @@ class ActivityRecorderTest {
                     TrackingMode.BATCHED to false,
                     TrackingMode.REALTIME to false,
                     TrackingMode.REALTIME to true,
-                    TrackingMode.IDLE to true,
+                    TrackingMode.IDLE to false,
                     TrackingMode.REALTIME to true,
                     TrackingMode.BATCHED to true,
                     TrackingMode.OFF to false,
@@ -323,7 +346,49 @@ class ActivityRecorderTest {
                     .activeRecording()
                     .executeAsOneOrNull(),
             )
-            assertTrue(recorder.keepCpuAwake.first())
+            assertTrue(recorder.settings.value.keepCpuAwake)
+            // The choice outlives the app.
+            assertTrue(recorder(core).settings.value.keepCpuAwake)
+        }
+
+    @Test
+    fun warmsUpThePositionWhileTheRecordScreenShows() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.setVisible(true)
+            assertEquals(listOf(TrackingMode.WARMUP to false), device.modes)
+            val here = LocationFix(clock.ms, 48.0, 11.0, accuracyM = 4.0)
+            device.onFixes?.invoke(listOf(here))
+            assertEquals(here, recorder.standby.value)
+            // A position from the networks does not push the satellites' aside.
+            device.onFixes?.invoke(listOf(here.copy(timeMs = clock.ms + 1000, approximate = true)))
+            assertEquals(here, recorder.standby.value)
+            recorder.start(ActivityType.RUN).getOrThrow()
+            assertNull(recorder.standby.value)
+            recorder.discard()
+            recorder.setVisible(false)
+            assertEquals(
+                listOf(TrackingMode.WARMUP, TrackingMode.REALTIME, TrackingMode.WARMUP, TrackingMode.OFF),
+                device.modes.map { it.first },
+            )
+        }
+
+    @Test
+    fun keepsTheDisplayOnOnlyWhileRecordingOnScreen() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.updateSettings { it.copy(keepScreenOn = true) }
+            recorder.setVisible(true)
+            assertEquals(false, recorder.screenWanted.value)
+            recorder.start(ActivityType.RUN).getOrThrow()
+            assertEquals(true, recorder.screenWanted.value)
+            recorder.pause()
+            assertEquals(false, recorder.screenWanted.value)
+            recorder.resume()
+            recorder.setVisible(false)
+            assertEquals(false, recorder.screenWanted.value)
         }
 
     @Test
@@ -358,4 +423,273 @@ class ActivityRecorderTest {
             assertFalse(versionAtLeast("dev", "0.8.0"))
             assertFalse(versionAtLeast(null, "0.8.0"))
         }
+
+    /** One fix a second for [seconds], [metresPerSecond] north each time. */
+    private suspend fun walk(
+        seconds: Int,
+        metresPerSecond: Double,
+        fromMetres: Double = 0.0,
+    ): Double {
+        var metres = fromMetres
+        repeat(seconds) {
+            clock.ms += 1000
+            metres += metresPerSecond
+            val fix =
+                LocationFix(
+                    clock.ms,
+                    48.0 + metres / METRES_PER_DEGREE,
+                    11.0,
+                    speedMps = metresPerSecond,
+                    accuracyM = 4.0,
+                )
+            device.onFixes?.invoke(listOf(fix))
+        }
+        return metres
+    }
+
+    @Test
+    fun stopsTheTimerWhileStandingStill() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.updateSettings { it.copy(autoPause = true) }
+            recorder.setVisible(false)
+            recorder.start(ActivityType.RUN).getOrThrow()
+            val reached = walk(20, 3.0)
+            walk(30, 0.0, reached)
+            val standing = assertNotNull(recorder.live.value)
+            assertEquals(RecorderState.PAUSED, standing.state)
+            assertTrue(standing.autoPaused)
+            // The position source stays on: it is what notices the user moving again.
+            assertEquals(TrackingMode.BATCHED, device.modes.last().first)
+            // 20 s moving, then the few seconds it takes to be sure.
+            assertEquals(26_000, standing.timer.at(clock.ms))
+            walk(10, 3.0, reached)
+            val moving = assertNotNull(recorder.live.value)
+            assertEquals(RecorderState.RECORDING, moving.state)
+            assertEquals(false, moving.autoPaused)
+            // Stopped by hand it stays stopped, and the position source goes off.
+            walk(10, 0.0, reached + 30)
+            recorder.pause()
+            assertEquals(TrackingMode.IDLE, device.modes.last().first)
+            walk(5, 3.0, reached + 30)
+            assertEquals(RecorderState.PAUSED, recorder.live.value?.state)
+        }
+
+    @Test
+    fun aPauseTheRecordingMadeItselfEndsItselfAfterTheAppWasGone() =
+        runTest {
+            val core = FakeCore().signIn()
+            val first = recorder(core)
+            first.updateSettings { it.copy(autoPause = true) }
+            first.start(ActivityType.RUN).getOrThrow()
+            val reached = walk(20, 3.0)
+            walk(30, 0.0, reached)
+            assertTrue(assertNotNull(first.live.value).autoPaused)
+
+            // The app is ended and comes back: still paused by itself, the position source on.
+            val second = recorder(core)
+            second.restore()
+            val restored = assertNotNull(second.live.value)
+            assertEquals(RecorderState.PAUSED, restored.state)
+            assertTrue(restored.autoPaused)
+            assertTrue(device.modes.last().first != TrackingMode.IDLE)
+            walk(10, 3.0, reached)
+            assertEquals(RecorderState.RECORDING, second.live.value?.state)
+        }
+
+    @Test
+    fun aPauseByHandStaysOneAfterTheAppWasGone() =
+        runTest {
+            val core = FakeCore().signIn()
+            val first = recorder(core)
+            first.updateSettings { it.copy(autoPause = true) }
+            first.start(ActivityType.RUN).getOrThrow()
+            val reached = walk(20, 3.0)
+            walk(30, 0.0, reached)
+            // Paused by itself, then the user wants it to stay paused.
+            first.pause()
+            val second = recorder(core)
+            second.restore()
+            val restored = assertNotNull(second.live.value)
+            assertEquals(RecorderState.PAUSED, restored.state)
+            assertEquals(false, restored.autoPaused)
+            assertEquals(TrackingMode.IDLE, device.modes.last().first)
+        }
+
+    @Test
+    fun switchingAutoPauseOffEndsThePauseItMade() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.updateSettings { it.copy(autoPause = true) }
+            recorder.start(ActivityType.RUN).getOrThrow()
+            val reached = walk(20, 3.0)
+            walk(30, 0.0, reached)
+            assertTrue(assertNotNull(recorder.live.value).autoPaused)
+            recorder.updateSettings { it.copy(autoPause = false) }
+            val live = assertNotNull(recorder.live.value)
+            assertEquals(RecorderState.RECORDING, live.state)
+            assertEquals(false, live.autoPaused)
+        }
+
+    @Test
+    fun aTransitionIsNotPausedForStandingStill() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.updateSettings { it.copy(autoPause = true) }
+            recorder.start(ActivityType.SWIM, listOf(ActivityType.TRANSITION, ActivityType.RIDE)).getOrThrow()
+            val reached = walk(20, 3.0)
+            recorder.nextLeg(ActivityType.TRANSITION)
+            walk(30, 0.0, reached)
+            assertEquals(RecorderState.RECORDING, recorder.live.value?.state)
+        }
+
+    @Test
+    fun aRestoredRecordingSaysNoOldCue() =
+        runTest {
+            val core = FakeCore().signIn()
+            val first = recorder(core)
+            first.updateSettings { it.copy(cueIntervalM = CUE_KILOMETRE_M, cueVoice = true) }
+            first.start(ActivityType.RIDE).getOrThrow()
+            val reached = walk(260, 10.0)
+            val said = device.cues.size
+            assertTrue(said >= 2)
+            val second = recorder(core)
+            second.restore()
+            // A few more metres, well short of the next kilometre.
+            walk(5, 10.0, reached)
+            assertEquals(said, device.cues.size)
+        }
+
+    @Test
+    fun announcesEveryFullKilometreOnce() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.updateSettings { it.copy(cueIntervalM = CUE_KILOMETRE_M, cueVoice = true) }
+            recorder.start(ActivityType.RIDE).getOrThrow()
+            // With cues the fixes may not wait in a batch.
+            assertEquals(TrackingMode.UNBATCHED, device.modes.last().first)
+            walk(250, 10.0)
+            assertEquals(listOf(1, 2), device.cues.map { it.first.count })
+            val second = device.cues.last().first
+            assertEquals(100_000, second.splitMs)
+            assertEquals(
+                device.cues
+                    .first()
+                    .first.timerMs + 100_000,
+                second.timerMs,
+            )
+            assertTrue(device.cues.all { it.second })
+        }
+
+    @Test
+    fun aFinishedRecordingIsLookedOverBeforeItIsSent() =
+        runTest {
+            val core = FakeCore().signIn()
+            core.acceptsUploads()
+            val titles = ArrayList<UpdateActivityRequest>()
+            core.on("ActivityService/UpdateActivity") { body ->
+                titles += UpdateActivityRequest.ADAPTER.decode(body)
+                Reply.Ok(UpdateActivityResponse())
+            }
+            val recorder = recorder(core)
+            recorder.start(ActivityType.RUN).getOrThrow()
+            move(100)
+            recorder.finish().getOrThrow()
+            recorder.uploadPending()
+            // Nothing is sent, and nothing waits to be sent, until the user says so.
+            assertNull(imported)
+            assertTrue(recorder.pending.first().isEmpty())
+            val review = assertNotNull(recorder.review.value)
+            assertEquals(100_000, review.activity.timerMs)
+            // The app ended meanwhile: the recording is still there to look over.
+            assertEquals(review, recorder(core).also { it.restore() }.review.value)
+            val edit =
+                RecordingEdit(
+                    title = " Evening walk ",
+                    trimStartMs = review.activity.startMs + 20_000,
+                    sport = ActivityType.WALK,
+                )
+            recorder.saveReview(edit).getOrThrow()
+            recorder.uploadPending()
+            assertNull(recorder.review.value)
+            assertNotNull(imported)
+            assertEquals(listOf("Evening walk"), titles.map { it.title })
+            assertEquals(listOf(listOf("title")), titles.map { it.field_mask })
+            assertTrue(recorder.pending.first().isEmpty())
+        }
+
+    @Test
+    fun aRecordingUnderReviewCanBeThrownAway() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.start(ActivityType.RUN).getOrThrow()
+            move(10)
+            recorder.finish().getOrThrow()
+            recorder.discardReview()
+            assertNull(recorder.review.value)
+            assertNull(
+                core.db.recordingQueries
+                    .recordingInReview()
+                    .executeAsOneOrNull(),
+            )
+        }
+
+    @Test
+    fun theChosenSensorsAreKeptAndGivenToTheDevice() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.addSensor(SensorDevice("AA:BB", "Strap", connected = true))
+            recorder.addSensor(SensorDevice("CC:DD", "Power\tmeter"))
+            // Adding one twice keeps it once; what the device says about the connection is not kept.
+            recorder.addSensor(SensorDevice("AA:BB", "Chest strap"))
+            assertEquals(
+                listOf(SensorDevice("CC:DD", "Power meter"), SensorDevice("AA:BB", "Chest strap")),
+                device.chosenSensors,
+            )
+            recorder.removeSensor("CC:DD")
+            assertEquals(listOf(SensorDevice("AA:BB", "Chest strap")), device.chosenSensors)
+
+            // The app starts again: the device hears of the sensors without the user doing anything.
+            device.chosenSensors = emptyList()
+            recorder(core)
+            assertEquals(listOf(SensorDevice("AA:BB", "Chest strap")), device.chosenSensors)
+        }
+
+    @Test
+    fun whatTheSensorsSaidIsKeptWithThePoint() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.start(ActivityType.RIDE).getOrThrow()
+            val sink = checkNotNull(device.onFixes)
+            sink(
+                listOf(
+                    LocationFix(
+                        clock.now().toEpochMilliseconds(),
+                        47.0,
+                        8.0,
+                        accuracyM = 3.0,
+                        heartRate = 141,
+                        powerW = 230,
+                    ),
+                ),
+            )
+            recorder.finish().getOrThrow()
+            val fix =
+                checkNotNull(recorder.review.value)
+                    .activity.points
+                    .single()
+                    .fix
+            assertEquals(141, fix.heartRate)
+            assertEquals(230, fix.powerW)
+            assertNull(fix.cadence)
+        }
 }
+
+private const val METRES_PER_DEGREE = 111_195.0

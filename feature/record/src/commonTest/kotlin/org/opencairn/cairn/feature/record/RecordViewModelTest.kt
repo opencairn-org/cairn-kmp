@@ -9,7 +9,11 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.opencairn.cairn.core.domain.model.ActivityType
+import org.opencairn.cairn.core.domain.model.RecordedActivity
 import org.opencairn.cairn.core.domain.model.RecorderState
+import org.opencairn.cairn.core.domain.model.RecordingEdit
+import org.opencairn.cairn.core.domain.model.RecordingReview
+import org.opencairn.cairn.core.domain.repository.RecorderHint
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -246,6 +250,47 @@ class RecordViewModelTest {
                     vm.state.value.uploaded
                         .isEmpty(),
                 )
+            }
+        }
+
+    @Test
+    fun pointsOutWhatMaySpoilARecordingUntilItIsResolved() =
+        runTest(dispatcher) {
+            recorder.hints = setOf(RecorderHint.NOTIFICATIONS_OFF)
+            model { vm ->
+                assertEquals(setOf(RecorderHint.NOTIFICATIONS_OFF), vm.state.value.abilities.hints)
+                vm.resolveHint(RecorderHint.NOTIFICATIONS_OFF)
+                advanceUntilIdle()
+                assertTrue(
+                    vm.state.value.abilities.hints
+                        .isEmpty(),
+                )
+            }
+        }
+
+    @Test
+    fun aFinishedRecordingIsSavedWithItsChanges() =
+        runTest(dispatcher) {
+            recorder.review.value = RecordingReview("r1", RecordedActivity(emptyList(), emptyList(), emptyList()))
+            model { vm ->
+                assertEquals(
+                    "r1",
+                    vm.state.value.review
+                        ?.id,
+                )
+                vm.editReview { it.copy(title = "Evening run") }
+                recorder.saveFails = true
+                vm.saveReview()
+                advanceUntilIdle()
+                // The changes are still there for another try.
+                assertEquals(RecordNotice.SAVE_FAILED, vm.state.value.notice)
+                assertEquals("Evening run", vm.state.value.edit.title)
+                recorder.saveFails = false
+                vm.saveReview()
+                advanceUntilIdle()
+                assertEquals(null, vm.state.value.review)
+                assertEquals(RecordingEdit(), vm.state.value.edit)
+                assertEquals(listOf("save Evening run", "save Evening run"), recorder.calls)
             }
         }
 }

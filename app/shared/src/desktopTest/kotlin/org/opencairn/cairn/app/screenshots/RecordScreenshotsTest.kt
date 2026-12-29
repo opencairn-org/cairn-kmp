@@ -7,6 +7,7 @@ import org.opencairn.cairn.core.domain.model.ActivityType
 import org.opencairn.cairn.core.domain.model.GeoPoint
 import org.opencairn.cairn.core.domain.model.LiveRecording
 import org.opencairn.cairn.core.domain.model.PendingRecording
+import org.opencairn.cairn.core.domain.model.RecordingSettings
 import org.opencairn.cairn.core.domain.model.UploadFailure
 import org.opencairn.cairn.core.domain.repository.ActivityRecorder
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
@@ -34,9 +35,9 @@ private class SampleRecorder : ActivityRecorder {
             ),
         )
     override val uploaded = MutableStateFlow<List<String>>(emptyList())
-    override val keepCpuAwake = flowOf(false)
+    override val settings = MutableStateFlow(RecordingSettings())
 
-    override suspend fun setKeepCpuAwake(on: Boolean) = Unit
+    override suspend fun updateSettings(change: (RecordingSettings) -> RecordingSettings) = Unit
 
     override fun readiness() = RecorderReadiness.READY
 

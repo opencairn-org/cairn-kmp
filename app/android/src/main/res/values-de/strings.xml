@@ -4,4 +4,29 @@
     <string name="recording_paused">Aufzeichnung pausiert</string>
     <string name="recording_open">Tippen, um Cairn zu öffnen</string>
     <string name="recording_share">Aufzeichnung teilen</string>
+    <string name="recording_pause">Pause</string>
+    <string name="recording_resume">Fortsetzen</string>
+    <string name="recording_lap">Runde</string>
+    <string name="cue_text">%1$s. Zeit %2$s.</string>
+    <string name="cue_text_split">%1$s. Zeit %2$s. Letzter Abschnitt %3$s.</string>
+    <plurals name="cue_kilometres">
+        <item quantity="one">%d Kilometer</item>
+        <item quantity="other">%d Kilometer</item>
+    </plurals>
+    <plurals name="cue_miles">
+        <item quantity="one">%d Meile</item>
+        <item quantity="other">%d Meilen</item>
+    </plurals>
+    <plurals name="cue_hours">
+        <item quantity="one">%d Stunde</item>
+        <item quantity="other">%d Stunden</item>
+    </plurals>
+    <plurals name="cue_minutes">
+        <item quantity="one">%d Minute</item>
+        <item quantity="other">%d Minuten</item>
+    </plurals>
+    <plurals name="cue_seconds">
+        <item quantity="one">%d Sekunde</item>
+        <item quantity="other">%d Sekunden</item>
+    </plurals>
 </resources>

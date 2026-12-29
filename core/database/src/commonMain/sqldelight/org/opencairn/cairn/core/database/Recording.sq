@@ -5,7 +5,8 @@
 CREATE TABLE recording (
   id TEXT NOT NULL PRIMARY KEY,
   account TEXT NOT NULL,
-  -- 'active' while recording; 'finished' from the finish until the server confirmed the upload.
+  -- 'active' while recording; 'review' from the finish until the user saved it; then 'finished'
+  -- until the server confirmed the upload.
   status TEXT NOT NULL,
   started_at INTEGER NOT NULL,
   -- The sports still planned after the current one (a preset), as wire names, next first.
@@ -16,7 +17,9 @@ CREATE TABLE recording (
   distance_m REAL NOT NULL DEFAULT 0,
   timer_ms INTEGER NOT NULL DEFAULT 0,
   -- Why the last upload attempt failed (UploadFailure), null before the first attempt.
-  failure TEXT
+  failure TEXT,
+  -- The title the user gave it, set on the server after the upload.
+  title TEXT
 );
 
 -- What the user did: start, pause, resume, lap, next sport, finish.
@@ -39,6 +42,10 @@ CREATE TABLE recording_point (
   speed_mps REAL,
   accuracy_m REAL,
   distance_m REAL NOT NULL,
+  -- What the Bluetooth sensors said then: per minute, per minute, watts.
+  heart_rate INTEGER,
+  cadence INTEGER,
+  power_w INTEGER,
   PRIMARY KEY (recording_id, time_ms)
 );
 
@@ -51,15 +58,21 @@ SELECT id, account, started_at, plan FROM recording WHERE status = 'active' ORDE
 setPlan:
 UPDATE recording SET plan = ? WHERE id = ?;
 
+reviewRecording:
+UPDATE recording SET status = 'review' WHERE id = ?;
+
+recordingInReview:
+SELECT id, account, started_at FROM recording WHERE status = 'review' ORDER BY started_at DESC LIMIT 1;
+
 finishRecording:
-UPDATE recording SET status = 'finished', fit = ?, sports = ?, distance_m = ?, timer_ms = ? WHERE id = ?;
+UPDATE recording SET status = 'finished', fit = ?, sports = ?, distance_m = ?, timer_ms = ?, title = ? WHERE id = ?;
 
 pendingRecordings:
 SELECT id, started_at, sports, distance_m, timer_ms, failure FROM recording
 WHERE status = 'finished' AND account = ? ORDER BY started_at DESC;
 
 fitOf:
-SELECT fit, started_at FROM recording WHERE id = ?;
+SELECT fit, started_at, title FROM recording WHERE id = ?;
 
 setFailure:
 UPDATE recording SET failure = ? WHERE id = ?;
@@ -77,11 +90,11 @@ deleteEvents:
 DELETE FROM recording_event WHERE recording_id = ?;
 
 insertPoint:
-INSERT OR REPLACE INTO recording_point(recording_id, time_ms, latitude, longitude, altitude_m, speed_mps, accuracy_m, distance_m)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO recording_point(recording_id, time_ms, latitude, longitude, altitude_m, speed_mps, accuracy_m, distance_m, heart_rate, cadence, power_w)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 pointsOf:
-SELECT time_ms, latitude, longitude, altitude_m, speed_mps, accuracy_m, distance_m FROM recording_point
+SELECT time_ms, latitude, longitude, altitude_m, speed_mps, accuracy_m, distance_m, heart_rate, cadence, power_w FROM recording_point
 WHERE recording_id = ? ORDER BY time_ms;
 
 deletePoints:

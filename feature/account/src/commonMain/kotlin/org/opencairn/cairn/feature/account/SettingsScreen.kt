@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -23,8 +24,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
 import org.opencairn.cairn.core.domain.model.AccountKey
+import org.opencairn.cairn.core.domain.model.CUE_KILOMETRE_M
+import org.opencairn.cairn.core.domain.model.CUE_MILE_M
 import org.opencairn.cairn.core.domain.model.DateFormat
 import org.opencairn.cairn.core.domain.model.Preferences
+import org.opencairn.cairn.core.domain.model.RecordingSettings
 import org.opencairn.cairn.core.domain.model.TimeFormat
 import org.opencairn.cairn.core.domain.model.Units
 import org.opencairn.cairn.core.domain.model.User
@@ -33,11 +37,22 @@ import org.opencairn.cairn.ui.design.components.SubPage
 import org.opencairn.cairn.ui.design.resources.Res
 import org.opencairn.cairn.ui.design.resources.approve_device_title
 import org.opencairn.cairn.ui.design.resources.settings_account
+import org.opencairn.cairn.ui.design.resources.settings_auto_pause
+import org.opencairn.cairn.ui.design.resources.settings_auto_pause_hint
+import org.opencairn.cairn.ui.design.resources.settings_cue
+import org.opencairn.cairn.ui.design.resources.settings_cue_hint
+import org.opencairn.cairn.ui.design.resources.settings_cue_kilometre
+import org.opencairn.cairn.ui.design.resources.settings_cue_mile
+import org.opencairn.cairn.ui.design.resources.settings_cue_off
+import org.opencairn.cairn.ui.design.resources.settings_cue_voice
+import org.opencairn.cairn.ui.design.resources.settings_cue_voice_hint
 import org.opencairn.cairn.ui.design.resources.settings_date_format
 import org.opencairn.cairn.ui.design.resources.settings_devices
 import org.opencairn.cairn.ui.design.resources.settings_format
 import org.opencairn.cairn.ui.design.resources.settings_keep_awake
 import org.opencairn.cairn.ui.design.resources.settings_keep_awake_hint
+import org.opencairn.cairn.ui.design.resources.settings_keep_screen_on
+import org.opencairn.cairn.ui.design.resources.settings_keep_screen_on_hint
 import org.opencairn.cairn.ui.design.resources.settings_locale_default
 import org.opencairn.cairn.ui.design.resources.settings_recording
 import org.opencairn.cairn.ui.design.resources.settings_server
@@ -94,12 +109,7 @@ fun SettingsScreen(
             OutlinedButton(onClick = onApproveDevice) { Text(stringResource(Res.string.approve_device_title)) }
             recording?.let {
                 Section(Res.string.settings_recording)
-                SwitchRow(
-                    Res.string.settings_keep_awake,
-                    Res.string.settings_keep_awake_hint,
-                    it.keepCpuAwake,
-                    it.onChange,
-                )
+                RecordingSwitches(it)
             }
             updates?.let {
                 Section(Res.string.settings_updates)
@@ -111,6 +121,52 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RecordingSwitches(recording: RecordingSetting) {
+    val settings = recording.settings
+    SwitchRow(
+        Res.string.settings_keep_screen_on,
+        Res.string.settings_keep_screen_on_hint,
+        settings.keepScreenOn,
+    ) { on -> recording.onChange { it.copy(keepScreenOn = on) } }
+    SwitchRow(
+        Res.string.settings_keep_awake,
+        Res.string.settings_keep_awake_hint,
+        settings.keepCpuAwake,
+    ) { on -> recording.onChange { it.copy(keepCpuAwake = on) } }
+    SwitchRow(
+        Res.string.settings_auto_pause,
+        Res.string.settings_auto_pause_hint,
+        settings.autoPause,
+    ) { on -> recording.onChange { it.copy(autoPause = on) } }
+    Text(stringResource(Res.string.settings_cue), style = MaterialTheme.typography.bodyLarge)
+    Text(
+        stringResource(Res.string.settings_cue_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            0 to Res.string.settings_cue_off,
+            CUE_KILOMETRE_M to Res.string.settings_cue_kilometre,
+            CUE_MILE_M to Res.string.settings_cue_mile,
+        ).forEach { (interval, label) ->
+            FilterChip(
+                selected = settings.cueIntervalM == interval,
+                onClick = { recording.onChange { it.copy(cueIntervalM = interval) } },
+                label = { Text(stringResource(label)) },
+            )
+        }
+    }
+    if (settings.cueIntervalM > 0) {
+        SwitchRow(
+            Res.string.settings_cue_voice,
+            Res.string.settings_cue_voice_hint,
+            settings.cueVoice,
+        ) { on -> recording.onChange { it.copy(cueVoice = on) } }
     }
 }
 

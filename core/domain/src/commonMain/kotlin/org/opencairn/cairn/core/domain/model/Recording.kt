@@ -14,6 +14,29 @@ data class LocationFix(
     val speedMps: Double? = null,
     val accuracyM: Double? = null,
     val approximate: Boolean = false,
+    /** What the sensors said at that moment: beats, turns or steps per minute, watts. */
+    val heartRate: Int? = null,
+    val cadence: Int? = null,
+    val powerW: Int? = null,
+)
+
+/** A Bluetooth sensor; [address] tells it apart from others of its kind. */
+data class SensorDevice(
+    val address: String,
+    val name: String,
+    val connected: Boolean = false,
+)
+
+/** The sensors of the recorder: the ones the user chose, the ones a search found, the last values. */
+data class SensorStatus(
+    /** False where the device has no Bluetooth the recorder can use. */
+    val available: Boolean = false,
+    val chosen: List<SensorDevice> = emptyList(),
+    val found: List<SensorDevice> = emptyList(),
+    val searching: Boolean = false,
+    val heartRate: Int? = null,
+    val cadence: Int? = null,
+    val powerW: Int? = null,
 )
 
 enum class RecordingEventKind { START, PAUSE, RESUME, LAP, LEG, FINISH }
@@ -61,12 +84,93 @@ data class RecordedActivity(
     val distanceM: Double get() = legs.sumOf { it.distanceM }
 }
 
+/** A finished recording the user looks over before it is sent. */
+data class RecordingReview(
+    val id: String,
+    val activity: RecordedActivity,
+)
+
+/** What the user changes about a finished recording before it is sent. */
+data class RecordingEdit(
+    /** Becomes the activity's title on the server; blank leaves the server's own. */
+    val title: String = "",
+    /** Cut off everything before, and after; null keeps the recorded start or end. */
+    val trimStartMs: Long? = null,
+    val trimEndMs: Long? = null,
+    /** The sports to leave out, counted from 0 as they were recorded. */
+    val droppedLegs: Set<Int> = emptySet(),
+    /** Another sport for a recording of one sport; null keeps the one it was started with. */
+    val sport: ActivityType? = null,
+)
+
 data class TimerChange(
     val timeMs: Long,
     val running: Boolean,
 )
 
 enum class RecorderState { RECORDING, PAUSED }
+
+/** The user's choices for recording; they belong to the device, not to an account. */
+data class RecordingSettings(
+    /** Uses more battery; for phones that lose fixes with the display off. */
+    val keepCpuAwake: Boolean = false,
+    /** The display stays on while the record screen shows a running recording. */
+    val keepScreenOn: Boolean = false,
+    /** The timer stops by itself while the user stands still, and goes on when they move. */
+    val autoPause: Boolean = false,
+    /** A cue every so many metres ([CUE_KILOMETRE_M], [CUE_MILE_M]); 0 for none. */
+    val cueIntervalM: Int = 0,
+    /** The cue is spoken; otherwise the phone only vibrates. */
+    val cueVoice: Boolean = false,
+    /** What the record screen shows below the timer, in this order. */
+    val fields: List<DataField> = DataField.DEFAULT,
+)
+
+const val CUE_KILOMETRE_M = 1000
+const val CUE_MILE_M = 1609
+
+/** A value the record screen can show while recording. */
+enum class DataField {
+    DISTANCE,
+
+    /** Pace for sports on foot, else speed. */
+    SPEED,
+    AVERAGE_SPEED,
+    LAP_TIME,
+    LAP_DISTANCE,
+    LAP_SPEED,
+
+    /** The time since the start; from the second sport of a multisport recording on, of this sport. */
+    ELAPSED,
+    ASCENT,
+    ALTITUDE,
+
+    /** From a Bluetooth sensor. */
+    HEART_RATE,
+    CADENCE,
+    POWER,
+    ;
+
+    companion object {
+        val DEFAULT = listOf(DISTANCE, SPEED, LAP_TIME, LAP_DISTANCE, ELAPSED, ASCENT)
+    }
+}
+
+/** A lap that is over, as the record screen lists it. */
+data class LiveLap(
+    val timerMs: Long,
+    val distanceM: Double,
+)
+
+/** Said or signalled when a full [RecordingSettings.cueIntervalM] is covered. */
+data class RecordingCue(
+    /** How many intervals are covered, and how long one is. */
+    val count: Int,
+    val intervalM: Int,
+    /** The timer when the interval was completed, and how long the interval took (null when unknown). */
+    val timerMs: Long,
+    val splitMs: Long?,
+)
 
 /** A timer that the screen can advance by itself: [at] needs no new value from the recorder. */
 data class TimerReading(
@@ -98,6 +202,10 @@ data class LiveRecording(
     val lastFix: LocationFix?,
     /** The sports planned after the current leg (a preset such as triathlon), next first. */
     val plan: List<ActivityType> = emptyList(),
+    /** The laps of the current sport that are over, first lap first. */
+    val laps: List<LiveLap> = emptyList(),
+    /** Paused because the user stands still: it goes on by itself when they move. */
+    val autoPaused: Boolean = false,
 )
 
 /** A finished recording that core has not confirmed yet. */

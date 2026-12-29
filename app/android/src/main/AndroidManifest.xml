@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -14,11 +15,35 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Only held when the user switches on "keep the processor awake while recording". -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- A cue for each kilometre or mile, when the user asks for one. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Heart rate, cadence and power sensors. The search is not used to tell where the device is. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
 
     <!-- The app is useful without recording, so a device without satellite position may install it. -->
     <uses-feature
         android:name="android.hardware.location.gps"
         android:required="false" />
+
+    <!-- Spoken cues use the system's speech engine, which the app must be allowed to see. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".android.CairnApplication"

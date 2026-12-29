@@ -45,12 +45,17 @@ class MigrationTest {
         assertNull(recordings.activeRecording().executeAsOneOrNull())
         recordings.insertRecording("r1", "a", 1_000, "transition,ride")
         recordings.insertEvent("r1", 0, "START", 1_000, "swim")
-        recordings.insertPoint("r1", 1_500, 47.0, 8.0, null, 1.2, 4.0, 0.0)
+        recordings.insertPoint("r1", 1_500, 47.0, 8.0, null, 1.2, 4.0, 0.0, 140, null, null)
         assertEquals("transition,ride", recordings.activeRecording().executeAsOne().plan)
         assertEquals(1, recordings.pointsOf("r1").executeAsList().size)
-        recordings.finishRecording(byteArrayOf(1, 2), "swim", 12.5, 9_000, "r1")
+        recordings.finishRecording(byteArrayOf(1, 2), "swim", 12.5, 9_000, "Morning swim", "r1")
         assertNull(recordings.activeRecording().executeAsOneOrNull())
         assertEquals(12.5, recordings.pendingRecordings("a").executeAsOne().distance_m)
+        assertEquals("Morning swim", recordings.fitOf("r1").executeAsOne().title)
+        // Looked over first: not yet among those that are sent.
+        recordings.reviewRecording("r1")
+        assertEquals("r1", recordings.recordingInReview().executeAsOne().id)
+        assertNull(recordings.pendingRecordings("a").executeAsOneOrNull())
     }
 
     @Test
@@ -60,6 +65,6 @@ class MigrationTest {
         db.settingsQueries.put("k", "v")
         db.settingsQueries.remove("k")
         assertNull(db.settingsQueries.byKey("k").executeAsOneOrNull())
-        assertEquals(3L, CairnDb.Schema.version)
+        assertEquals(5L, CairnDb.Schema.version)
     }
 }

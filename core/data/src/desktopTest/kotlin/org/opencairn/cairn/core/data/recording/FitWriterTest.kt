@@ -131,6 +131,39 @@ class FitWriterTest {
         assertContentEquals(golden.readBytes(), indoor)
     }
 
+    /** A record with sensors is three fields longer; the values sit at its end. */
+    @Test
+    fun whatTheSensorsSaidIsInTheRecords() {
+        val engine = RecordingEngine()
+        engine.apply(RecordingEvent(RecordingEventKind.START, FIXTURE_START_MS, ActivityType.RIDE))
+        val points =
+            (1..3).mapNotNull { i ->
+                engine.accept(
+                    LocationFix(
+                        timeMs = FIXTURE_START_MS + i * 1000L,
+                        latitude = 47.0 + i * 0.0002,
+                        longitude = 8.0,
+                        accuracyM = 3.0,
+                        heartRate = 150,
+                        cadence = 90,
+                        powerW = 300,
+                    ),
+                )
+            }
+        engine.apply(RecordingEvent(RecordingEventKind.FINISH, FIXTURE_START_MS + 5000))
+        assertEquals(3, points.size)
+        val with = encodeFit(assertNotNull(summarizeRecording(engine.events, points)), utcOffsetSeconds = 0)
+        val bare = points.map { it.copy(fix = it.fix.copy(heartRate = null, cadence = null, powerW = null)) }
+        val without = encodeFit(assertNotNull(summarizeRecording(engine.events, bare)), utcOffsetSeconds = 0)
+        assertEquals(0, crc16(with, 0, with.size))
+        // Three more fields in the definition (3 bytes each) and 4 more bytes in each of 3 records.
+        assertEquals(without.size + 3 * 3 + 3 * 4, with.size)
+        // Heart rate 150, cadence 90, power 300 (little-endian) follow each other in every record.
+        val values = byteArrayOf(150.toByte(), 90, 0x2C, 0x01)
+        val found = with.indices.count { at -> values.indices.all { with.getOrNull(at + it) == values[it] } }
+        assertEquals(3, found)
+    }
+
     @Test
     fun everySportHasAFitSport() {
         // Core maps a sport it does not know to "workout"; two sports must not share a mapping.

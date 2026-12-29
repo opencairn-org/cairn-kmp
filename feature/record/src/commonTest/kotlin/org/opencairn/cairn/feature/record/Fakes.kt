@@ -8,14 +8,19 @@ import org.opencairn.cairn.core.domain.model.ActivityType
 import org.opencairn.cairn.core.domain.model.DeviceSignIn
 import org.opencairn.cairn.core.domain.model.GeoPoint
 import org.opencairn.cairn.core.domain.model.LiveRecording
+import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.PendingRecording
 import org.opencairn.cairn.core.domain.model.Preferences
 import org.opencairn.cairn.core.domain.model.RecorderState
+import org.opencairn.cairn.core.domain.model.RecordingEdit
+import org.opencairn.cairn.core.domain.model.RecordingReview
+import org.opencairn.cairn.core.domain.model.RecordingSettings
 import org.opencairn.cairn.core.domain.model.Server
 import org.opencairn.cairn.core.domain.model.TimerReading
 import org.opencairn.cairn.core.domain.model.User
 import org.opencairn.cairn.core.domain.model.UserRole
 import org.opencairn.cairn.core.domain.repository.ActivityRecorder
+import org.opencairn.cairn.core.domain.repository.RecorderHint
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
 import org.opencairn.cairn.core.domain.repository.SessionRepository
 
@@ -26,7 +31,9 @@ class FakeRecorder : ActivityRecorder {
     override val trackPoints = MutableStateFlow<List<GeoPoint>>(emptyList())
     override val pending = MutableStateFlow<List<PendingRecording>>(emptyList())
     override val uploaded = MutableStateFlow<List<String>>(emptyList())
-    override val keepCpuAwake = MutableStateFlow(false)
+    override val settings = MutableStateFlow(RecordingSettings())
+    override val standby = MutableStateFlow<LocationFix?>(null)
+    var hints = emptySet<RecorderHint>()
 
     var readiness = RecorderReadiness.READY
     var grantsPermission = true
@@ -35,8 +42,15 @@ class FakeRecorder : ActivityRecorder {
     var startFails = false
     val calls = ArrayList<String>()
 
-    override suspend fun setKeepCpuAwake(on: Boolean) {
-        keepCpuAwake.value = on
+    override suspend fun updateSettings(change: (RecordingSettings) -> RecordingSettings) {
+        settings.value = change(settings.value)
+    }
+
+    override fun hints() = hints
+
+    override suspend fun resolveHint(hint: RecorderHint) {
+        calls += "resolve $hint"
+        hints = hints - hint
     }
 
     override fun readiness() = readiness
@@ -89,6 +103,21 @@ class FakeRecorder : ActivityRecorder {
         calls += "finish"
         live.value = null
         return Result.success(Unit)
+    }
+
+    override val review = MutableStateFlow<RecordingReview?>(null)
+    var saveFails = false
+
+    override suspend fun saveReview(edit: RecordingEdit): Result<Unit> {
+        calls += "save ${edit.title}"
+        if (saveFails) return Result.failure(IllegalStateException("no"))
+        review.value = null
+        return Result.success(Unit)
+    }
+
+    override suspend fun discardReview() {
+        calls += "discard review"
+        review.value = null
     }
 
     override suspend fun discard() {
