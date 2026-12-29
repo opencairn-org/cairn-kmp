@@ -8,6 +8,44 @@ Before 1.0.0 a minor bump may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Recording (Android): the position warms up while the record tab shows, so a recording starts
+  with one. The tab says how good the position is before the start.
+- Recording (Android): the recording says "GPS lost" when no position came for ten seconds, and
+  goes back to Android's own location service for the map until the satellites are back.
+- Recording (Android): the tab points out what may spoil a recording and offers to fix it:
+  notifications switched off, and battery optimisation on phones of makes known to end apps with
+  the display off (Xiaomi, Huawei, Honor, OnePlus, Oppo, Realme, Vivo, Samsung, Meizu, Asus).
+  The second hint could not be tried on such a phone.
+- Recording (Android): pause, resume and lap from the notification.
+- Recording: optional auto-pause, which stops the timer when you stand still and starts it when
+  you move on. A pause you set by hand stays until you end it.
+- Recording: an optional cue each kilometre or mile, spoken (with the time and the time of the
+  last one) or as a vibration.
+- Recording: you choose which values the screen shows and in which order, among them the time,
+  distance and pace of the lap, and a table of the laps so far.
+- Recording: optionally keep the display on while the recording is on screen.
+- Recording (Android): heart rate, cadence and power from Bluetooth Low Energy sensors that
+  follow the standard profiles. A sensor you add on the record tab is used for every recording
+  whenever it is in reach; its values can be shown as data fields and are in the activity file.
+  This adds the permissions `BLUETOOTH_SCAN` (declared as never used for location) and
+  `BLUETOOTH_CONNECT`, which Android asks for when you search for sensors. Written against the
+  Bluetooth specifications and tested with made-up sensor data, not yet with a real sensor.
+- Recording: a finished recording is looked over before it is sent: give it a title, change the
+  sport of a leg, leave a leg out, cut off the start or the end, or throw it away.
+- Recording: the record tab can save the map of about 30 km around you on the phone, for
+  recording without a connection, and lists and deletes what is saved.
+- Activities: the legs of a multisport event are one entry of the list, in the order they were
+  done, with the distance and time of the legs together.
+
+### Changed
+
+- Recording: a finished recording is no longer sent at once; it waits for you to save it (see
+  above). A recording you neither save nor discard stays on the phone and is offered again.
+- The spoken cue adds `VIBRATE` and a query for the text-to-speech service to the manifest;
+  neither is asked for.
+
 ## [0.3.1] - 2026-12-28
 
 ### Fixed

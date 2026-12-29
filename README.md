@@ -27,9 +27,11 @@ notes list the `cosign verify-blob` and `gh attestation verify` commands.
 - **Activities:** the list with filters, and the activity page with map, streams, laps, zones,
   segment efforts, the history of the same route, best efforts, photos, kudos and comments, and
   export as GPX, TCX or FIT.
-- **Record (Android):** record an activity with the phone: sport, pause, laps, multisport with
-  one activity per sport, a live map, display off, no connection needed; the recording is
-  uploaded to your server as a FIT file.
+- **Record (Android):** record an activity with the phone: sport, pause (by hand or automatic),
+  laps, multisport with one activity per sport, a live map (also saved for use without a
+  connection), heart rate, cadence and power from Bluetooth sensors, spoken or vibrating cues,
+  display off, no connection needed. You look the recording over (title, sport, trim) before it
+  is uploaded to your server as a FIT file.
 - **Analysis:** training load (fitness, fatigue, form), lifetime statistics and the heatmap.
 - **Account:** notifications, athlete profile with dated values, gear, personal records,
   connections with their sync state, settings and about.

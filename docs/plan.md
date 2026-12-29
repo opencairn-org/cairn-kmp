@@ -198,6 +198,21 @@ Imports and uploads (GPX/TCX/FIT, manual activities), edits with field masks, ge
 sync actions, kudos/comments, follow/clubs, light theme, home-screen widgets, live updates once
 core streams, web/wasm target once core sends CORS headers.
 
+## Backlog
+
+Not planned for a release yet; written down so it is not lost.
+
+- **In-app update for the GitHub flavour.** The `github` flavour has no store behind it: the app
+  could ask the GitHub releases of this repository for a newer version, say so on the account
+  screen and hand the APK to the system's installer. Needs `REQUEST_INSTALL_PACKAGES`, a check
+  of the signing certificate before the hand-over, and a way around GitHub's limit on
+  unauthenticated API requests (60 an hour for an address; the release's `latest` redirect is
+  not limited). The `play` flavour must not contain it.
+- **Recording on iOS.** The recorder's logic is shared code and compiles for iOS, but there is
+  no iOS app in this repository (only the frameworks are built, on CI). Recording needs the
+  app first, then a `RecorderPlatform` on Core Location with background location updates, and
+  one on Core Bluetooth for the sensors.
+
 ## Working conventions
 
 - Branch per task, PR for CI, fast-forward merge; commits signed with the user's SSH key,
