@@ -372,4 +372,5 @@
     <string name="record_review_trim_end">End: %1$s cut off</string>
     <string name="record_review_save">Save and upload</string>
     <string name="record_notice_save_failed">The recording could not be saved. Try again.</string>
+    <string name="multisport_total">Whole event: %1$s</string>
 </resources>

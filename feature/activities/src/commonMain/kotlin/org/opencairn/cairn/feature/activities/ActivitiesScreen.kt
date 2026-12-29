@@ -101,9 +101,18 @@ fun ActivitiesScreen(
             }
 
             else -> {
+                val entries = remember(page.activities) { groupMultisport(page.activities) }
                 LazyColumn(state = listState) {
-                    items(page.activities, key = { it.id }) { a ->
-                        ActivityRow(a, formatters, dates, onClick = { onOpen(a.id) })
+                    items(entries, key = { it.key }) { entry ->
+                        when (entry) {
+                            is ActivityEntry.Single -> {
+                                ActivityRow(entry.activity, formatters, dates, onClick = { onOpen(entry.activity.id) })
+                            }
+
+                            is ActivityEntry.Event -> {
+                                MultisportEntry(entry, formatters, dates, onOpen)
+                            }
+                        }
                         HorizontalDivider()
                     }
                     if (page.hasMore) {

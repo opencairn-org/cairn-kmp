@@ -369,4 +369,5 @@
     <string name="record_review_trim_end">Ende: %1$s abgeschnitten</string>
     <string name="record_review_save">Speichern und hochladen</string>
     <string name="record_notice_save_failed">Die Aufzeichnung konnte nicht gespeichert werden. Versuche es noch einmal.</string>
+    <string name="multisport_total">Ganzes Event: %1$s</string>
 </resources>
