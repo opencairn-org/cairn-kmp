@@ -2,6 +2,8 @@ package org.opencairn.cairn.core.data.recording
 
 import cairn.v1.GetInstanceInfoResponse
 import cairn.v1.PresignActivityUploadResponse
+import cairn.v1.UpdateActivityRequest
+import cairn.v1.UpdateActivityResponse
 import cairn.v1.UploadActivityRequest
 import cairn.v1.UploadActivityResponse
 import io.ktor.http.HttpStatusCode
@@ -18,6 +20,7 @@ import org.opencairn.cairn.core.domain.model.CUE_MILE_M
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.RecorderState
 import org.opencairn.cairn.core.domain.model.RecordingCue
+import org.opencairn.cairn.core.domain.model.RecordingEdit
 import org.opencairn.cairn.core.domain.model.RecordingSettings
 import org.opencairn.cairn.core.domain.model.UploadFailure
 import org.opencairn.cairn.core.domain.repository.RecorderPlatform
@@ -119,6 +122,7 @@ class ActivityRecorderTest {
     /** Ends the recording and waits for the upload attempt the finish starts. */
     private suspend fun ActivityRecorderImpl.finishAndWait() {
         finish().getOrThrow()
+        saveReview(RecordingEdit()).getOrThrow()
         uploadPending()
     }
 
@@ -486,6 +490,60 @@ class ActivityRecorderTest {
                 second.timerMs,
             )
             assertTrue(device.cues.all { it.second })
+        }
+
+    @Test
+    fun aFinishedRecordingIsLookedOverBeforeItIsSent() =
+        runTest {
+            val core = FakeCore().signIn()
+            core.acceptsUploads()
+            val titles = ArrayList<UpdateActivityRequest>()
+            core.on("ActivityService/UpdateActivity") { body ->
+                titles += UpdateActivityRequest.ADAPTER.decode(body)
+                Reply.Ok(UpdateActivityResponse())
+            }
+            val recorder = recorder(core)
+            recorder.start(ActivityType.RUN).getOrThrow()
+            move(100)
+            recorder.finish().getOrThrow()
+            recorder.uploadPending()
+            // Nothing is sent, and nothing waits to be sent, until the user says so.
+            assertNull(imported)
+            assertTrue(recorder.pending.first().isEmpty())
+            val review = assertNotNull(recorder.review.value)
+            assertEquals(100_000, review.activity.timerMs)
+            // The app ended meanwhile: the recording is still there to look over.
+            assertEquals(review, recorder(core).also { it.restore() }.review.value)
+            val edit =
+                RecordingEdit(
+                    title = " Evening walk ",
+                    trimStartMs = review.activity.startMs + 20_000,
+                    sport = ActivityType.WALK,
+                )
+            recorder.saveReview(edit).getOrThrow()
+            recorder.uploadPending()
+            assertNull(recorder.review.value)
+            assertNotNull(imported)
+            assertEquals(listOf("Evening walk"), titles.map { it.title })
+            assertEquals(listOf(listOf("title")), titles.map { it.field_mask })
+            assertTrue(recorder.pending.first().isEmpty())
+        }
+
+    @Test
+    fun aRecordingUnderReviewCanBeThrownAway() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.start(ActivityType.RUN).getOrThrow()
+            move(10)
+            recorder.finish().getOrThrow()
+            recorder.discardReview()
+            assertNull(recorder.review.value)
+            assertNull(
+                core.db.recordingQueries
+                    .recordingInReview()
+                    .executeAsOneOrNull(),
+            )
         }
 }
 

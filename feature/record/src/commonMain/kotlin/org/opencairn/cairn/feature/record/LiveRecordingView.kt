@@ -229,11 +229,12 @@ internal fun SportPickerDialog(
     title: String,
     onPick: (ActivityType) -> Unit,
     onDismiss: () -> Unit,
+    sports: List<ActivityType> = LEG_SPORTS,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { SportChips(LEG_SPORTS, selected = null, onPick = onPick) },
+        text = { SportChips(sports, selected = null, onPick = onPick) },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.record_cancel)) } },
     )

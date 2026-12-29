@@ -1,6 +1,7 @@
 package org.opencairn.cairn.core.data.recording
 
 import cairn.v1.PresignActivityUploadRequest
+import cairn.v1.UpdateActivityRequest
 import cairn.v1.UploadActivityRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.formData
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.opencairn.cairn.core.common.AppError
+import org.opencairn.cairn.core.common.logger
 import org.opencairn.cairn.core.data.CacheScope
 import org.opencairn.cairn.core.domain.model.UploadFailure
 import org.opencairn.cairn.core.network.connect.ConnectCode
@@ -58,6 +60,29 @@ internal class RecordingUploader(
         } catch (e: Throwable) {
             UploadOutcome.Failed(e.toUploadFailure())
         }
+
+    /**
+     * Gives the uploaded activities the user's title. Not worth holding the recording back for:
+     * when it fails the activities keep the server's title, which can be changed there.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun setTitle(
+        activityIds: List<String>,
+        title: String,
+    ) {
+        try {
+            val activities = scope.api().activities
+            for (id in activityIds) {
+                activities.UpdateActivity().execute(
+                    UpdateActivityRequest(id = id, field_mask = listOf("title"), title = title),
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            logger("recorder").w(e) { "the title could not be set" }
+        }
+    }
 
     /** Null when the server has no object storage to hand out an upload URL for. */
     private suspend fun viaUploadUrl(

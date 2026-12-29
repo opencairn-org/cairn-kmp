@@ -10,6 +10,8 @@ import org.opencairn.cairn.core.domain.model.LiveRecording
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.PendingRecording
 import org.opencairn.cairn.core.domain.model.RecordingCue
+import org.opencairn.cairn.core.domain.model.RecordingEdit
+import org.opencairn.cairn.core.domain.model.RecordingReview
 import org.opencairn.cairn.core.domain.model.RecordingSettings
 
 /**
@@ -86,8 +88,17 @@ interface ActivityRecorder {
     /** Ends the current leg and starts the next with [sport]; resumes a paused timer. */
     suspend fun nextLeg(sport: ActivityType)
 
-    /** Ends the recording, queues it and tries to upload it. */
+    /** Ends the recording and puts it up for [review]; nothing is sent yet. */
     suspend fun finish(): Result<Unit>
+
+    /** The finished recording the user is looking over; null when there is none. */
+    val review: StateFlow<RecordingReview?> get() = NO_REVIEW
+
+    /** Applies [edit] to the recording under review, queues it and tries to upload it. */
+    suspend fun saveReview(edit: RecordingEdit): Result<Unit> = Result.success(Unit)
+
+    /** Throws the recording under review away. */
+    suspend fun discardReview() = Unit
 
     /** Throws the recording in progress away. */
     suspend fun discard()
@@ -108,6 +119,7 @@ interface ActivityRecorder {
 
 private val NO_FIX = MutableStateFlow<LocationFix?>(null)
 private val NO_SCREEN = MutableStateFlow(false)
+private val NO_REVIEW = MutableStateFlow<RecordingReview?>(null)
 
 /** Things that do not stop a recording from starting but may spoil it. */
 enum class RecorderHint {

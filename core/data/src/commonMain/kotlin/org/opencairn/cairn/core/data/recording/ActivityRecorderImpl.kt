@@ -29,17 +29,21 @@ import org.opencairn.cairn.core.domain.model.GeoPoint
 import org.opencairn.cairn.core.domain.model.LiveRecording
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.PendingRecording
+import org.opencairn.cairn.core.domain.model.RecordedActivity
 import org.opencairn.cairn.core.domain.model.RecordedPoint
 import org.opencairn.cairn.core.domain.model.RecorderState
 import org.opencairn.cairn.core.domain.model.RecordingCue
+import org.opencairn.cairn.core.domain.model.RecordingEdit
 import org.opencairn.cairn.core.domain.model.RecordingEvent
 import org.opencairn.cairn.core.domain.model.RecordingEventKind
+import org.opencairn.cairn.core.domain.model.RecordingReview
 import org.opencairn.cairn.core.domain.model.RecordingSettings
 import org.opencairn.cairn.core.domain.model.UploadFailure
 import org.opencairn.cairn.core.domain.recording.AutoPauseDetector
 import org.opencairn.cairn.core.domain.recording.AutoPauseSignal
 import org.opencairn.cairn.core.domain.recording.RecordingEngine
 import org.opencairn.cairn.core.domain.recording.TrackBuffer
+import org.opencairn.cairn.core.domain.recording.applyTo
 import org.opencairn.cairn.core.domain.recording.newerFix
 import org.opencairn.cairn.core.domain.recording.summarizeRecording
 import org.opencairn.cairn.core.domain.repository.ActivityRecorder
@@ -81,6 +85,7 @@ class ActivityRecorderImpl(
     private val settingsState = MutableStateFlow(RecordingSettings())
     private val standbyState = MutableStateFlow<LocationFix?>(null)
     private val screenState = MutableStateFlow(false)
+    private val reviewState = MutableStateFlow<RecordingReview?>(null)
     private val track = TrackBuffer()
     private val liveState = MutableStateFlow<LiveRecording?>(null)
     private val trackState = MutableStateFlow<List<GeoPoint>>(emptyList())
@@ -140,6 +145,7 @@ class ActivityRecorderImpl(
     override val settings: StateFlow<RecordingSettings> = settingsState.asStateFlow()
     override val standby: StateFlow<LocationFix?> = standbyState.asStateFlow()
     override val screenWanted: StateFlow<Boolean> = screenState.asStateFlow()
+    override val review: StateFlow<RecordingReview?> = reviewState.asStateFlow()
 
     init {
         platform.onFixes = ::onFixes
@@ -177,6 +183,11 @@ class ActivityRecorderImpl(
     override suspend fun restore() {
         mutex.withLock {
             if (current != null) return
+            if (reviewState.value == null) {
+                io { queries.recordingInReview().executeAsOneOrNull() }?.let { waiting ->
+                    reviewState.value = activityOf(waiting.id)?.let { RecordingReview(waiting.id, it) }
+                }
+            }
             val row = io { queries.activeRecording().executeAsOneOrNull() } ?: return
             val events = io { queries.eventsOf(row.id).executeAsList() }.map { it.toEvent() }
             val points = io { queries.pointsOf(row.id).executeAsList() }.map { it.toPoint() }
@@ -297,22 +308,59 @@ class ActivityRecorderImpl(
             mutex.withLock {
                 val recording = current ?: return@withLock
                 recording.apply(RecordingEventKind.FINISH)
-                val points = io { queries.pointsOf(recording.id).executeAsList() }.map { it.toPoint() }
-                val activity = checkNotNull(summarizeRecording(recording.engine.events, points)) { "empty recording" }
-                val fit = encodeFit(activity, platform.utcOffsetSeconds(activity.startMs))
-                io {
-                    queries.finishRecording(
-                        fit,
-                        activity.legs.map { it.sport }.toWire(),
-                        activity.distanceM,
-                        activity.timerMs,
-                        recording.id,
-                    )
-                }
+                val activity = checkNotNull(activityOf(recording.id)) { "empty recording" }
+                // Stored as it is first: should the app be ended now, nothing is lost.
+                store(recording.id, activity, title = null, forReview = true)
                 clearCurrent()
+                reviewState.value = RecordingReview(recording.id, activity)
+            }
+        }
+
+    override suspend fun saveReview(edit: RecordingEdit): Result<Unit> =
+        apiResult<Unit> {
+            mutex.withLock {
+                val review = reviewState.value ?: return@withLock
+                val edited = checkNotNull(edit.applyTo(review.activity)) { "nothing is left of the recording" }
+                store(review.id, edited, edit.title.trim().ifEmpty { null }, forReview = false)
+                reviewState.value = null
             }
             background.launch { uploadPending() }
         }
+
+    override suspend fun discardReview() {
+        mutex.withLock {
+            val review = reviewState.value ?: return
+            deleteLocal(review.id)
+            reviewState.value = null
+        }
+    }
+
+    /** The recording as its stored events and points give it; null when it never started. */
+    private suspend fun activityOf(id: String): RecordedActivity? {
+        val events = io { queries.eventsOf(id).executeAsList() }.map { it.toEvent() }
+        val points = io { queries.pointsOf(id).executeAsList() }.map { it.toPoint() }
+        return summarizeRecording(events, points)
+    }
+
+    /**
+     * Writes the activity file and what the list of waiting recordings shows. Unless it is
+     * [forReview], the recording may be sent from then on.
+     */
+    private suspend fun store(
+        id: String,
+        activity: RecordedActivity,
+        title: String?,
+        forReview: Boolean,
+    ) {
+        val fit = encodeFit(activity, platform.utcOffsetSeconds(activity.startMs))
+        val sports = activity.legs.map { it.sport }.toWire()
+        io {
+            db.transaction {
+                queries.finishRecording(fit, sports, activity.distanceM, activity.timerMs, title, id)
+                if (forReview) queries.reviewRecording(id)
+            }
+        }
+    }
 
     override suspend fun discard() {
         mutex.withLock {
@@ -513,6 +561,7 @@ class ActivityRecorderImpl(
         val fit = row?.fit ?: return null
         return when (val outcome = uploader.upload(fileName(row.started_at), fit)) {
             is UploadOutcome.Done -> {
+                row.title?.let { uploader.setTitle(outcome.activityIds, it) }
                 deleteLocal(id)
                 uploadedState.value = outcome.activityIds
                 log.i { "recording $id uploaded as ${outcome.activityIds.size} activities" }

@@ -1,0 +1,2 @@
+-- 3 → 4: a recording is looked over before it is sent, and can be given a title.
+ALTER TABLE recording ADD COLUMN title TEXT;

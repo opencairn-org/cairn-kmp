@@ -15,6 +15,8 @@ import org.opencairn.cairn.core.domain.model.GeoPoint
 import org.opencairn.cairn.core.domain.model.LiveRecording
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.PendingRecording
+import org.opencairn.cairn.core.domain.model.RecordingEdit
+import org.opencairn.cairn.core.domain.model.RecordingReview
 import org.opencairn.cairn.core.domain.model.RecordingSettings
 import org.opencairn.cairn.core.domain.repository.ActivityRecorder
 import org.opencairn.cairn.core.domain.repository.RecorderHint
@@ -84,16 +86,28 @@ data class RecordUiState(
     val busy: Boolean = false,
     val notice: RecordNotice? = null,
     val settings: RecordingSettings = RecordingSettings(),
+    /** The finished recording the user looks over, and what they changed about it so far. */
+    val review: RecordingReview? = null,
+    val edit: RecordingEdit = RecordingEdit(),
 )
 
 /** One-off messages the screen words itself. */
-enum class RecordNotice { PERMISSION_DENIED, START_FAILED, FINISH_FAILED, EXPORT_FAILED, SIGN_IN_FAILED }
+enum class RecordNotice { PERMISSION_DENIED, START_FAILED, FINISH_FAILED, SAVE_FAILED, EXPORT_FAILED, SIGN_IN_FAILED }
 
 private data class Local(
     val setup: RecordSetup = RecordSetup(),
     val abilities: RecordAbilities = RecordAbilities(),
     val busy: Boolean = false,
     val notice: RecordNotice? = null,
+    val edit: RecordingEdit = RecordingEdit(),
+)
+
+/** What the recorder itself reports, gathered so that it combines with the rest in one step. */
+private data class Recorded(
+    val live: LiveRecording?,
+    val pending: List<PendingRecording>,
+    val uploaded: List<String>,
+    val review: RecordingReview?,
 )
 
 /** The record tab. The recording itself lives in [ActivityRecorder] and outlives this model. */
@@ -105,14 +119,23 @@ class RecordViewModel(
     private val local = MutableStateFlow(Local())
 
     val state: StateFlow<RecordUiState> =
-        combine(recorder.live, recorder.pending, recorder.uploaded, recorder.settings, local) {
-            live,
-            pending,
-            uploaded,
-            settings,
-            own,
-            ->
-            RecordUiState(live, pending, uploaded, own.setup, own.abilities, own.busy, own.notice, settings)
+        combine(
+            combine(recorder.live, recorder.pending, recorder.uploaded, recorder.review, ::Recorded),
+            recorder.settings,
+            local,
+        ) { recorded, settings, own ->
+            RecordUiState(
+                recorded.live,
+                recorded.pending,
+                recorded.uploaded,
+                own.setup,
+                own.abilities,
+                own.busy,
+                own.notice,
+                settings,
+                recorded.review,
+                own.edit,
+            )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_AFTER_MS), RecordUiState())
 
     /** Changes every few seconds while recording, so it is kept out of [state]. */
@@ -188,6 +211,22 @@ class RecordViewModel(
     fun finish() = busy { recorder.finish().fold({ null }, { RecordNotice.FINISH_FAILED }) }
 
     fun discard() = act { recorder.discard() }
+
+    fun editReview(change: (RecordingEdit) -> RecordingEdit) = local.update { it.copy(edit = change(it.edit)) }
+
+    /** Sends the recording under review with the changes made to it. */
+    fun saveReview() =
+        busy {
+            val failed = recorder.saveReview(local.value.edit).isFailure
+            if (!failed) local.update { it.copy(edit = RecordingEdit()) }
+            RecordNotice.SAVE_FAILED.takeIf { failed }
+        }
+
+    fun discardReview() =
+        act {
+            recorder.discardReview()
+            local.update { it.copy(edit = RecordingEdit()) }
+        }
 
     fun retryUploads() =
         busy {

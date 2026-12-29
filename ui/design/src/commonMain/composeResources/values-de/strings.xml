@@ -359,4 +359,14 @@
     <string name="settings_cue_mile">Meile</string>
     <string name="settings_cue_voice">Signal ansagen</string>
     <string name="settings_cue_voice_hint">Sagt die Strecke, die Zeit und die Zeit des letzten Abschnitts an. Sonst vibriert das Telefon.</string>
+    <string name="record_review_title">Ansehen und anpassen</string>
+    <string name="record_review_name">Titel (optional)</string>
+    <string name="record_review_empty">Von der Aufzeichnung bleibt nichts übrig.</string>
+    <string name="record_review_legs">Sportarten behalten</string>
+    <string name="record_review_change_sport">Ändern</string>
+    <string name="record_review_trim">Anfang und Ende abschneiden</string>
+    <string name="record_review_trim_start">Anfang: %1$s abgeschnitten</string>
+    <string name="record_review_trim_end">Ende: %1$s abgeschnitten</string>
+    <string name="record_review_save">Speichern und hochladen</string>
+    <string name="record_notice_save_failed">Die Aufzeichnung konnte nicht gespeichert werden. Versuche es noch einmal.</string>
 </resources>

@@ -12,6 +12,8 @@ import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.PendingRecording
 import org.opencairn.cairn.core.domain.model.Preferences
 import org.opencairn.cairn.core.domain.model.RecorderState
+import org.opencairn.cairn.core.domain.model.RecordingEdit
+import org.opencairn.cairn.core.domain.model.RecordingReview
 import org.opencairn.cairn.core.domain.model.RecordingSettings
 import org.opencairn.cairn.core.domain.model.Server
 import org.opencairn.cairn.core.domain.model.TimerReading
@@ -101,6 +103,21 @@ class FakeRecorder : ActivityRecorder {
         calls += "finish"
         live.value = null
         return Result.success(Unit)
+    }
+
+    override val review = MutableStateFlow<RecordingReview?>(null)
+    var saveFails = false
+
+    override suspend fun saveReview(edit: RecordingEdit): Result<Unit> {
+        calls += "save ${edit.title}"
+        if (saveFails) return Result.failure(IllegalStateException("no"))
+        review.value = null
+        return Result.success(Unit)
+    }
+
+    override suspend fun discardReview() {
+        calls += "discard review"
+        review.value = null
     }
 
     override suspend fun discard() {

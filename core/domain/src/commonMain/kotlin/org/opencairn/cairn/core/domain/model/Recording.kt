@@ -61,6 +61,25 @@ data class RecordedActivity(
     val distanceM: Double get() = legs.sumOf { it.distanceM }
 }
 
+/** A finished recording the user looks over before it is sent. */
+data class RecordingReview(
+    val id: String,
+    val activity: RecordedActivity,
+)
+
+/** What the user changes about a finished recording before it is sent. */
+data class RecordingEdit(
+    /** Becomes the activity's title on the server; blank leaves the server's own. */
+    val title: String = "",
+    /** Cut off everything before, and after; null keeps the recorded start or end. */
+    val trimStartMs: Long? = null,
+    val trimEndMs: Long? = null,
+    /** The sports to leave out, counted from 0 as they were recorded. */
+    val droppedLegs: Set<Int> = emptySet(),
+    /** Another sport for a recording of one sport; null keeps the one it was started with. */
+    val sport: ActivityType? = null,
+)
+
 data class TimerChange(
     val timeMs: Long,
     val running: Boolean,

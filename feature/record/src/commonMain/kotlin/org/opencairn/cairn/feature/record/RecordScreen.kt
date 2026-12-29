@@ -53,6 +53,7 @@ import org.opencairn.cairn.ui.design.resources.record_multisport_hint
 import org.opencairn.cairn.ui.design.resources.record_multisport_unavailable
 import org.opencairn.cairn.ui.design.resources.record_notice_export_failed
 import org.opencairn.cairn.ui.design.resources.record_notice_finish_failed
+import org.opencairn.cairn.ui.design.resources.record_notice_save_failed
 import org.opencairn.cairn.ui.design.resources.record_notice_sign_in_failed
 import org.opencairn.cairn.ui.design.resources.record_notice_start_failed
 import org.opencairn.cairn.ui.design.resources.record_ok
@@ -100,8 +101,11 @@ fun RecordScreen(
         if (state.uploaded.isNotEmpty()) {
             UploadedCard(onView = { onOpenActivity(state.uploaded.first()) }, onDismiss = vm::dismissUploaded)
         }
+        val review = state.review
         if (live != null) {
             LiveRecordingView(live, state, vm, formatters)
+        } else if (review != null) {
+            ReviewView(review, state.edit, state.busy, vm, formatters)
         } else {
             if (!state.abilities.uploadAllowed) SignInAgainCard(state.abilities.canSignInAgain, state.busy, vm)
             Setup(state, vm)
@@ -265,6 +269,7 @@ private fun NoticeCard(
             RecordNotice.PERMISSION_DENIED -> Res.string.record_permission_denied
             RecordNotice.START_FAILED -> Res.string.record_notice_start_failed
             RecordNotice.FINISH_FAILED -> Res.string.record_notice_finish_failed
+            RecordNotice.SAVE_FAILED -> Res.string.record_notice_save_failed
             RecordNotice.EXPORT_FAILED -> Res.string.record_notice_export_failed
             RecordNotice.SIGN_IN_FAILED -> Res.string.record_notice_sign_in_failed
         }
