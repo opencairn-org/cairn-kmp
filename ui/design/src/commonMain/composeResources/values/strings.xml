@@ -373,4 +373,12 @@
     <string name="record_review_save">Save and upload</string>
     <string name="record_notice_save_failed">The recording could not be saved. Try again.</string>
     <string name="multisport_total">Whole event: %1$s</string>
+    <string name="offline_map_title">Offline map</string>
+    <string name="offline_map_hint">Saves the map of about 30 km around you on the phone, so that there is a map while recording without a connection.</string>
+    <string name="offline_map_download">Save the map around here</string>
+    <string name="offline_map_area">Area %1$d</string>
+    <string name="offline_map_complete">saved</string>
+    <string name="offline_map_progress">%1$d %%</string>
+    <string name="offline_map_delete">Delete</string>
+    <string name="offline_map_failed">Saved maps are not available on this device.</string>
 </resources>

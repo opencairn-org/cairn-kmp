@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.opencairn.cairn.core.domain.model.ActivityType
+import org.opencairn.cairn.core.domain.model.GeoPoint
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.repository.RecorderHint
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
@@ -68,6 +69,7 @@ import org.opencairn.cairn.ui.design.resources.record_token_text
 import org.opencairn.cairn.ui.design.resources.record_triathlon
 import org.opencairn.cairn.ui.design.resources.record_uploaded
 import org.opencairn.cairn.ui.design.resources.record_view_activity
+import org.opencairn.cairn.ui.map.OfflineMaps
 import kotlin.math.roundToInt
 
 /**
@@ -164,6 +166,10 @@ private fun Setup(
         Text(stringResource(Res.string.record_start), style = MaterialTheme.typography.titleMedium)
     }
     FieldsButton(state.settings.fields, live = null, vm)
+    if (state.abilities.readiness == RecorderReadiness.READY) {
+        val standby by vm.standby.collectAsStateWithLifecycle()
+        OfflineMaps(here = standby?.let { GeoPoint(it.latitude, it.longitude) })
+    }
 }
 
 /** The legs of a multisport recording, in order, with the triathlon as a ready-made plan. */
