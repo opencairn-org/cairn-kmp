@@ -378,7 +378,7 @@
     <string name="offline_map_download">Save the map around here</string>
     <string name="offline_map_area">Area %1$d</string>
     <string name="offline_map_complete">saved</string>
-    <string name="offline_map_progress">%1$d %%</string>
+    <string name="offline_map_progress">%1$d %</string>
     <string name="offline_map_delete">Delete</string>
     <string name="offline_map_failed">Saved maps are not available on this device.</string>
     <string name="record_heart_rate">Heart rate</string>

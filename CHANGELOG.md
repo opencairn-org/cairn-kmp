@@ -32,8 +32,9 @@ Before 1.0.0 a minor bump may contain breaking changes.
   This adds the permissions `BLUETOOTH_SCAN` (declared as never used for location) and
   `BLUETOOTH_CONNECT`, which Android asks for when you search for sensors. Written against the
   Bluetooth specifications and tested with made-up sensor data, not yet with a real sensor.
-- Recording: a finished recording is looked over before it is sent: give it a title, change the
-  sport of a leg, leave a leg out, cut off the start or the end, or throw it away.
+- Recording: a finished recording is looked over before it is sent: give it a title, change its
+  sport (when it is of one sport), leave a leg out, cut off the start or the end, or throw it
+  away.
 - Recording: the record tab can save the map of about 30 km around you on the phone, for
   recording without a connection, and lists and deletes what is saved.
 - Activities: the legs of a multisport event are one entry of the list, in the order they were

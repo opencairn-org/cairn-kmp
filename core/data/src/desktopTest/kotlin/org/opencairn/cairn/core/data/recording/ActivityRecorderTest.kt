@@ -477,6 +477,93 @@ class ActivityRecorderTest {
         }
 
     @Test
+    fun aPauseTheRecordingMadeItselfEndsItselfAfterTheAppWasGone() =
+        runTest {
+            val core = FakeCore().signIn()
+            val first = recorder(core)
+            first.updateSettings { it.copy(autoPause = true) }
+            first.start(ActivityType.RUN).getOrThrow()
+            val reached = walk(20, 3.0)
+            walk(30, 0.0, reached)
+            assertTrue(assertNotNull(first.live.value).autoPaused)
+
+            // The app is ended and comes back: still paused by itself, the position source on.
+            val second = recorder(core)
+            second.restore()
+            val restored = assertNotNull(second.live.value)
+            assertEquals(RecorderState.PAUSED, restored.state)
+            assertTrue(restored.autoPaused)
+            assertTrue(device.modes.last().first != TrackingMode.IDLE)
+            walk(10, 3.0, reached)
+            assertEquals(RecorderState.RECORDING, second.live.value?.state)
+        }
+
+    @Test
+    fun aPauseByHandStaysOneAfterTheAppWasGone() =
+        runTest {
+            val core = FakeCore().signIn()
+            val first = recorder(core)
+            first.updateSettings { it.copy(autoPause = true) }
+            first.start(ActivityType.RUN).getOrThrow()
+            val reached = walk(20, 3.0)
+            walk(30, 0.0, reached)
+            // Paused by itself, then the user wants it to stay paused.
+            first.pause()
+            val second = recorder(core)
+            second.restore()
+            val restored = assertNotNull(second.live.value)
+            assertEquals(RecorderState.PAUSED, restored.state)
+            assertEquals(false, restored.autoPaused)
+            assertEquals(TrackingMode.IDLE, device.modes.last().first)
+        }
+
+    @Test
+    fun switchingAutoPauseOffEndsThePauseItMade() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.updateSettings { it.copy(autoPause = true) }
+            recorder.start(ActivityType.RUN).getOrThrow()
+            val reached = walk(20, 3.0)
+            walk(30, 0.0, reached)
+            assertTrue(assertNotNull(recorder.live.value).autoPaused)
+            recorder.updateSettings { it.copy(autoPause = false) }
+            val live = assertNotNull(recorder.live.value)
+            assertEquals(RecorderState.RECORDING, live.state)
+            assertEquals(false, live.autoPaused)
+        }
+
+    @Test
+    fun aTransitionIsNotPausedForStandingStill() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.updateSettings { it.copy(autoPause = true) }
+            recorder.start(ActivityType.SWIM, listOf(ActivityType.TRANSITION, ActivityType.RIDE)).getOrThrow()
+            val reached = walk(20, 3.0)
+            recorder.nextLeg(ActivityType.TRANSITION)
+            walk(30, 0.0, reached)
+            assertEquals(RecorderState.RECORDING, recorder.live.value?.state)
+        }
+
+    @Test
+    fun aRestoredRecordingSaysNoOldCue() =
+        runTest {
+            val core = FakeCore().signIn()
+            val first = recorder(core)
+            first.updateSettings { it.copy(cueIntervalM = CUE_KILOMETRE_M, cueVoice = true) }
+            first.start(ActivityType.RIDE).getOrThrow()
+            val reached = walk(260, 10.0)
+            val said = device.cues.size
+            assertTrue(said >= 2)
+            val second = recorder(core)
+            second.restore()
+            // A few more metres, well short of the next kilometre.
+            walk(5, 10.0, reached)
+            assertEquals(said, device.cues.size)
+        }
+
+    @Test
     fun announcesEveryFullKilometreOnce() =
         runTest {
             val core = FakeCore().signIn()

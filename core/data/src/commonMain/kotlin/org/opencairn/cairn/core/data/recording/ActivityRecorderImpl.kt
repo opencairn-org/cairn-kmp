@@ -106,6 +106,9 @@ class ActivityRecorderImpl(
         /** Paused by [autoPause], not by the user: the position source stays on. */
         var autoPaused = false
 
+        /** What the device's storage says about [autoPaused], so it is written only when it changes. */
+        var autoPausedStored = false
+
         /** How many cue intervals were announced, and the timer at the last one (null when unknown). */
         var cuesDone = 0
         var lastCueTimerMs: Long? = 0L
@@ -158,6 +161,8 @@ class ActivityRecorderImpl(
             if (chosen.isNotEmpty()) platform.setSensors(chosen)
             mutex.withLock {
                 settingsState.value = settingsFrom(stored)
+                // A recording restored before the settings were read knows nothing of the cues yet.
+                current?.let { skipCuesSoFar(it) }
                 if (current != null) applyMode()
             }
         }
@@ -195,6 +200,12 @@ class ActivityRecorderImpl(
             io { db.transaction { settingsTo(wanted).forEach { (key, value) -> db.settingsQueries.put(key, value) } } }
             settingsState.value = wanted
             if (wanted.cueIntervalM != before.cueIntervalM) current?.let { skipCuesSoFar(it) }
+            current?.takeIf { it.autoPaused && !wanted.autoPause }?.let { recording ->
+                // Nothing would start the timer again: it goes on now, as if the user had moved on.
+                if (recording.apply(RecordingEventKind.RESUME) != null) recording.pausedByHand()
+                storeAutoPaused(recording)
+                publish(recording, withTrack = false)
+            }
             applyMode()
         }
     }
@@ -228,6 +239,12 @@ class ActivityRecorderImpl(
             }
             val restored = Current(row.id, engine, row.plan.toSports())
             restored.savedAtMs = points.lastOrNull()?.fix?.timeMs ?: 0L
+            // A pause the recording made by itself must end by itself: the position source stays on.
+            val autoPausedId = io { db.settingsQueries.byKey(AUTO_PAUSED).executeAsOneOrNull() }
+            if (autoPausedId == row.id && engine.snapshot()?.state == RecorderState.PAUSED) {
+                restored.autoPaused = true
+                restored.autoPausedStored = true
+            }
             skipCuesSoFar(restored)
             track.clear()
             points.forEach { track.add(GeoPoint(it.fix.latitude, it.fix.longitude)) }
@@ -303,12 +320,14 @@ class ActivityRecorderImpl(
             if (kind == RecordingEventKind.PAUSE && recording.autoPaused) {
                 // Already stopped by itself; now the user wants it to stay stopped.
                 recording.pausedByHand()
+                storeAutoPaused(recording)
                 publish(recording, withTrack = false)
                 applyMode()
                 return
             }
             val applied = recording.apply(kind, sport) ?: return
             if (kind != RecordingEventKind.LAP) recording.pausedByHand()
+            storeAutoPaused(recording)
             if (applied.kind == RecordingEventKind.LEG && recording.plan.firstOrNull() == sport) {
                 recording.plan = recording.plan.drop(1)
                 io { queries.setPlan(recording.plan.toWire(), recording.id) }
@@ -453,8 +472,9 @@ class ActivityRecorderImpl(
     ) {
         if (!settingsState.value.autoPause) return
         val live = recording.engine.snapshot() ?: return
-        // Stopped by hand: it stays stopped.
-        if (live.state == RecorderState.PAUSED && !recording.autoPaused) return
+        // Stopped by hand, it stays stopped; and standing still is what a transition is for.
+        val leftAlone = live.state == RecorderState.PAUSED || live.sport == ActivityType.TRANSITION
+        if (leftAlone && !recording.autoPaused) return
         when (recording.autoPause.feed(fix, live.sport, paused = recording.autoPaused)) {
             AutoPauseSignal.PAUSE -> {
                 if (recording.apply(RecordingEventKind.PAUSE, atMs = fix.timeMs) != null) recording.autoPaused = true
@@ -466,6 +486,15 @@ class ActivityRecorderImpl(
 
             null -> {}
         }
+        storeAutoPaused(recording)
+    }
+
+    /** Keeps [Current.autoPaused] where a restart of the app finds it. */
+    private suspend fun storeAutoPaused(recording: Current) {
+        if (recording.autoPaused == recording.autoPausedStored) return
+        recording.autoPausedStored = recording.autoPaused
+        val value = if (recording.autoPaused) recording.id else ""
+        io { db.settingsQueries.put(AUTO_PAUSED, value) }
     }
 
     /** Announces each full interval once, and only while it is news. */
@@ -655,6 +684,9 @@ class ActivityRecorderImpl(
         const val MS_PER_SECOND = 1000L
         const val ID_RADIX = 36
         const val AUTO_PAUSE = "recording.auto_pause"
+
+        /** The id of the recording that paused itself and has not gone on yet; empty when none has. */
+        const val AUTO_PAUSED = "recording.auto_paused"
         const val CUE_INTERVAL = "recording.cue_interval_m"
         const val CUE_VOICE = "recording.cue_voice"
         const val FIELDS = "recording.fields"

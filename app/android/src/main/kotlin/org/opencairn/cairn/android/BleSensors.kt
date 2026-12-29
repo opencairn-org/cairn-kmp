@@ -172,16 +172,19 @@ internal class BleSensors(
                 .onSuccess {
                     searching = callback
                     state.update { it.copy(searching = true, found = emptyList()) }
-                    main.postDelayed(::stopSearch, SEARCH_MS)
+                    main.postDelayed(endSearch, SEARCH_MS)
                 }.onFailure { log.w(it) { "could not look for sensors" } }
         }
         return true
     }
 
+    /** One object, so that the timer of an earlier search can be taken back. */
+    private val endSearch = Runnable { stopSearch() }
+
     private fun stopSearch() {
         val callback = searching ?: return
         searching = null
-        main.removeCallbacks(::stopSearch)
+        main.removeCallbacks(endSearch)
         runCatching { adapter?.bluetoothLeScanner?.stopScan(callback) }
         state.update { it.copy(searching = false) }
     }
@@ -215,7 +218,9 @@ internal class BleSensors(
     private inner class Link(
         private val address: String,
     ) : BluetoothGattCallback() {
-        private val crank = CrankCadence()
+        // One count per source: a power meter may send the crank in both measurements.
+        private var cscCrank = CrankCadence()
+        private var powerCrank = CrankCadence()
         private val pending = ArrayDeque<BluetoothGattCharacteristic>()
 
         override fun onConnectionStateChange(
@@ -224,6 +229,9 @@ internal class BleSensors(
             newState: Int,
         ) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                // The counts from before a gap say nothing about now.
+                cscCrank = CrankCadence()
+                powerCrank = CrankCadence()
                 connected(address, true)
                 gatt.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
@@ -301,17 +309,20 @@ internal class BleSensors(
                 }
 
                 CSC_MEASUREMENT -> {
-                    turned(parseCscCrank(value))
+                    turned(parseCscCrank(value), cscCrank)
                 }
 
                 POWER_MEASUREMENT -> {
                     parsePower(value)?.let { record(SensorKind.POWER, it) }
-                    turned(parsePowerCrank(value))
+                    turned(parsePowerCrank(value), powerCrank)
                 }
             }
         }
 
-        private fun turned(count: CrankCount?) {
+        private fun turned(
+            count: CrankCount?,
+            crank: CrankCadence,
+        ) {
             count?.let(crank::feed)?.let { record(SensorKind.CADENCE, it) }
         }
     }

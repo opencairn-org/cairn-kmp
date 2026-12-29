@@ -375,7 +375,7 @@
     <string name="offline_map_download">Karte hier speichern</string>
     <string name="offline_map_area">Gebiet %1$d</string>
     <string name="offline_map_complete">gespeichert</string>
-    <string name="offline_map_progress">%1$d %%</string>
+    <string name="offline_map_progress">%1$d %</string>
     <string name="offline_map_delete">Löschen</string>
     <string name="offline_map_failed">Gespeicherte Karten gibt es auf diesem Gerät nicht.</string>
     <string name="record_heart_rate">Herzfrequenz</string>

@@ -95,7 +95,8 @@ sealed interface ActivityEntry {
         val group: String,
         val legs: List<Activity>,
     ) : ActivityEntry {
-        override val key: String get() = "event:$group"
+        // An event can come apart into several entries; the first leg tells them apart.
+        override val key: String get() = "event:$group:${legs.firstOrNull()?.id}"
     }
 }
 

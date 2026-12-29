@@ -61,7 +61,7 @@ internal class RecordingCues(
 
     private fun start(text: String) {
         val engine = speech ?: return
-        // Like the voice of a navigation app: over the music, which is turned down for it.
+        // Marked as the voice of a navigation app, which the system mixes with music.
         engine.setAudioAttributes(
             AudioAttributes
                 .Builder()
