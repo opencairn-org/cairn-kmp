@@ -14,11 +14,20 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Only held when the user switches on "keep the processor awake while recording". -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- A cue for each kilometre or mile, when the user asks for one. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- The app is useful without recording, so a device without satellite position may install it. -->
     <uses-feature
         android:name="android.hardware.location.gps"
         android:required="false" />
+
+    <!-- Spoken cues use the system's speech engine, which the app must be allowed to see. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".android.CairnApplication"

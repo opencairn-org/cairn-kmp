@@ -340,4 +340,23 @@
     <string name="record_hint_battery">Telefone dieses Herstellers beenden Apps gern, sobald das Display aus ist. Erlaube Cairn, den Akku ohne Einschränkung zu nutzen, sonst können Aufzeichnungen Lücken haben.</string>
     <string name="settings_keep_screen_on">Display beim Aufzeichnen anlassen</string>
     <string name="settings_keep_screen_on_hint">Nur solange der Aufzeichnungsbildschirm eine laufende Aufzeichnung zeigt. Braucht mehr Akku.</string>
+    <string name="record_state_auto_paused">Pausiert, bis du dich bewegst</string>
+    <string name="record_altitude">Höhe</string>
+    <string name="record_average_pace">Ø Tempo</string>
+    <string name="record_average_speed">Ø Geschwindigkeit</string>
+    <string name="record_lap_pace">Rundentempo</string>
+    <string name="record_lap_speed">Rundengeschwindigkeit</string>
+    <string name="record_laps">Runden</string>
+    <string name="record_lap_n">Runde %1$d</string>
+    <string name="record_fields">Datenfelder</string>
+    <string name="record_fields_hint">Tippen, um einen Wert zu zeigen oder auszublenden. Ein neuer Wert kommt ans Ende.</string>
+    <string name="settings_auto_pause">Im Stand von selbst pausieren</string>
+    <string name="settings_auto_pause_hint">Die Zeit hält nach ein paar Sekunden ohne Bewegung an und läuft weiter, sobald du dich bewegst.</string>
+    <string name="settings_cue">Signal bei jedem Kilometer oder jeder Meile</string>
+    <string name="settings_cue_hint">Mit Signal kann die Position bei ausgeschaltetem Display nicht gesammelt geliefert werden. Braucht etwas mehr Akku.</string>
+    <string name="settings_cue_off">Aus</string>
+    <string name="settings_cue_kilometre">Kilometer</string>
+    <string name="settings_cue_mile">Meile</string>
+    <string name="settings_cue_voice">Signal ansagen</string>
+    <string name="settings_cue_voice_hint">Sagt die Strecke, die Zeit und die Zeit des letzten Abschnitts an. Sonst vibriert das Telefon.</string>
 </resources>

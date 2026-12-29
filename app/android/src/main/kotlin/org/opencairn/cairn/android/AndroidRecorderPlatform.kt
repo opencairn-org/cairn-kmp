@@ -33,6 +33,7 @@ import kotlinx.coroutines.withContext
 import org.opencairn.cairn.R
 import org.opencairn.cairn.core.common.logger
 import org.opencairn.cairn.core.domain.model.LocationFix
+import org.opencairn.cairn.core.domain.model.RecordingCue
 import org.opencairn.cairn.core.domain.repository.RecorderHint
 import org.opencairn.cairn.core.domain.repository.RecorderPlatform
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
@@ -65,6 +66,15 @@ class AndroidRecorderPlatform(
             .getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cairn:recording")
             .apply { setReferenceCounted(false) }
+    }
+
+    private val cues = RecordingCues(app)
+
+    override fun announce(
+        cue: RecordingCue,
+        voice: Boolean,
+    ) {
+        main.post { cues.announce(cue, voice) }
     }
 
     /** Main thread only: what the device was last told to do. */
@@ -259,13 +269,16 @@ class AndroidRecorderPlatform(
 
             TrackingMode.WARMUP, TrackingMode.REALTIME -> requestFixes(batched = false)
 
+            TrackingMode.UNBATCHED -> requestFixes(batched = false)
+
             // With the processor kept awake there is nothing to gain from batches.
             TrackingMode.BATCHED -> requestFixes(batched = !keepCpuAwake)
         }
+        if (mode == TrackingMode.OFF) cues.release()
         main.removeCallbacks(watchSatellites)
         watchSatellites.run()
-        val recording = mode == TrackingMode.BATCHED || mode == TrackingMode.REALTIME
-        if (keepCpuAwake && recording) {
+        // The recorder asks for it only while it records.
+        if (keepCpuAwake) {
             wakeLock.acquire(MAX_AWAKE_MS)
         } else if (wakeLock.isHeld) {
             wakeLock.release()

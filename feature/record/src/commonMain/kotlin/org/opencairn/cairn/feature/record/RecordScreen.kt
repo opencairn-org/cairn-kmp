@@ -159,6 +159,7 @@ private fun Setup(
     Button(onClick = vm::start, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(Res.string.record_start), style = MaterialTheme.typography.titleMedium)
     }
+    FieldsButton(state.settings.fields, live = null, vm)
 }
 
 /** The legs of a multisport recording, in order, with the triathlon as a ready-made plan. */

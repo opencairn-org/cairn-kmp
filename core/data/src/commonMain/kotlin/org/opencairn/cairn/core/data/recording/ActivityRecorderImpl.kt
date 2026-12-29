@@ -24,16 +24,20 @@ import org.opencairn.cairn.core.common.logger
 import org.opencairn.cairn.core.data.CacheScope
 import org.opencairn.cairn.core.database.CairnDb
 import org.opencairn.cairn.core.domain.model.ActivityType
+import org.opencairn.cairn.core.domain.model.DataField
 import org.opencairn.cairn.core.domain.model.GeoPoint
 import org.opencairn.cairn.core.domain.model.LiveRecording
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.PendingRecording
 import org.opencairn.cairn.core.domain.model.RecordedPoint
 import org.opencairn.cairn.core.domain.model.RecorderState
+import org.opencairn.cairn.core.domain.model.RecordingCue
 import org.opencairn.cairn.core.domain.model.RecordingEvent
 import org.opencairn.cairn.core.domain.model.RecordingEventKind
 import org.opencairn.cairn.core.domain.model.RecordingSettings
 import org.opencairn.cairn.core.domain.model.UploadFailure
+import org.opencairn.cairn.core.domain.recording.AutoPauseDetector
+import org.opencairn.cairn.core.domain.recording.AutoPauseSignal
 import org.opencairn.cairn.core.domain.recording.RecordingEngine
 import org.opencairn.cairn.core.domain.recording.TrackBuffer
 import org.opencairn.cairn.core.domain.recording.newerFix
@@ -90,6 +94,19 @@ class ActivityRecorderImpl(
     ) {
         val unsaved = ArrayList<RecordedPoint>()
         var savedAtMs = 0L
+        val autoPause = AutoPauseDetector()
+
+        /** Paused by [autoPause], not by the user: the position source stays on. */
+        var autoPaused = false
+
+        /** How many cue intervals were announced, and the timer at the last one (null when unknown). */
+        var cuesDone = 0
+        var lastCueTimerMs: Long? = 0L
+
+        fun pausedByHand() {
+            autoPaused = false
+            autoPause.reset()
+        }
     }
 
     override val supported: Boolean get() = platform.supported
@@ -138,9 +155,11 @@ class ActivityRecorderImpl(
 
     override suspend fun updateSettings(change: (RecordingSettings) -> RecordingSettings) {
         mutex.withLock {
-            val wanted = change(settingsState.value)
+            val before = settingsState.value
+            val wanted = change(before)
             io { db.transaction { settingsTo(wanted).forEach { (key, value) -> db.settingsQueries.put(key, value) } } }
             settingsState.value = wanted
+            if (wanted.cueIntervalM != before.cueIntervalM) current?.let { skipCuesSoFar(it) }
             applyMode()
         }
     }
@@ -169,6 +188,7 @@ class ActivityRecorderImpl(
             }
             val restored = Current(row.id, engine, row.plan.toSports())
             restored.savedAtMs = points.lastOrNull()?.fix?.timeMs ?: 0L
+            skipCuesSoFar(restored)
             track.clear()
             points.forEach { track.add(GeoPoint(it.fix.latitude, it.fix.longitude)) }
             current = restored
@@ -240,7 +260,15 @@ class ActivityRecorderImpl(
     ) {
         mutex.withLock {
             val recording = current ?: return
+            if (kind == RecordingEventKind.PAUSE && recording.autoPaused) {
+                // Already stopped by itself; now the user wants it to stay stopped.
+                recording.pausedByHand()
+                publish(recording, withTrack = false)
+                applyMode()
+                return
+            }
             val applied = recording.apply(kind, sport) ?: return
+            if (kind != RecordingEventKind.LAP) recording.pausedByHand()
             if (applied.kind == RecordingEventKind.LEG && recording.plan.firstOrNull() == sport) {
                 recording.plan = recording.plan.drop(1)
                 io { queries.setPlan(recording.plan.toWire(), recording.id) }
@@ -254,8 +282,9 @@ class ActivityRecorderImpl(
     private suspend fun Current.apply(
         kind: RecordingEventKind,
         sport: ActivityType? = null,
+        atMs: Long? = null,
     ): RecordingEvent? {
-        val now = clock.now().toEpochMilliseconds()
+        val now = atMs ?: clock.now().toEpochMilliseconds()
         save(this, now)
         val seq = engine.events.size
         val applied = engine.apply(RecordingEvent(kind, now, sport)) ?: return null
@@ -320,17 +349,71 @@ class ActivityRecorderImpl(
                 fixes.lastOrNull()?.let { standbyState.value = newerFix(standbyState.value, it) }
                 return
             }
+            val wasAutoPaused = recording.autoPaused
             for (fix in fixes) {
+                autoPause(recording, fix)
                 val kept = recording.engine.accept(fix) ?: continue
                 recording.unsaved += kept
                 track.add(GeoPoint(fix.latitude, fix.longitude))
+                cue(recording, fix)
             }
             val now = fixes.lastOrNull()?.timeMs ?: return
             // A batch is stored at once: the device may sleep again right after it.
             if (fixes.size > 1 || now - recording.savedAtMs >= SAVE_INTERVAL_MS) save(recording, now)
+            val stateChanged = recording.autoPaused != wasAutoPaused
+            if (stateChanged) applyMode()
             // Nobody looks at the numbers while the screen is off.
-            if (visible) publish(recording, withTrack = now - trackPublishedAtMs >= TRACK_INTERVAL_MS)
+            if (visible || stateChanged) {
+                publish(recording, withTrack = visible && now - trackPublishedAtMs >= TRACK_INTERVAL_MS)
+            }
         }
+    }
+
+    /** Stops the timer when the user stands still and starts it when they move, at the fixes' own times. */
+    private suspend fun autoPause(
+        recording: Current,
+        fix: LocationFix,
+    ) {
+        if (!settingsState.value.autoPause) return
+        val live = recording.engine.snapshot() ?: return
+        // Stopped by hand: it stays stopped.
+        if (live.state == RecorderState.PAUSED && !recording.autoPaused) return
+        when (recording.autoPause.feed(fix, live.sport, paused = recording.autoPaused)) {
+            AutoPauseSignal.PAUSE -> {
+                if (recording.apply(RecordingEventKind.PAUSE, atMs = fix.timeMs) != null) recording.autoPaused = true
+            }
+
+            AutoPauseSignal.RESUME -> {
+                if (recording.apply(RecordingEventKind.RESUME, atMs = fix.timeMs) != null) recording.autoPaused = false
+            }
+
+            null -> {}
+        }
+    }
+
+    /** Announces each full interval once, and only while it is news. */
+    private fun cue(
+        recording: Current,
+        fix: LocationFix,
+    ) {
+        val settings = settingsState.value
+        val live = recording.engine.snapshot()
+        if (settings.cueIntervalM <= 0 || live == null) return
+        val count = (live.distanceM / settings.cueIntervalM).toInt()
+        if (count <= recording.cuesDone) return
+        val timerMs = live.timer.at(fix.timeMs)
+        val cue = RecordingCue(count, settings.cueIntervalM, timerMs, recording.lastCueTimerMs?.let { timerMs - it })
+        recording.cuesDone = count
+        recording.lastCueTimerMs = timerMs
+        if (clock.now().toEpochMilliseconds() - fix.timeMs <= CUE_FRESH_MS) platform.announce(cue, settings.cueVoice)
+    }
+
+    /** After a restart or a changed interval: what is already covered is not announced. */
+    private fun skipCuesSoFar(recording: Current) {
+        val interval = settingsState.value.cueIntervalM
+        val distanceM = recording.engine.snapshot()?.distanceM ?: 0.0
+        recording.cuesDone = if (interval > 0) (distanceM / interval).toInt() else 0
+        recording.lastCueTimerMs = null
     }
 
     private suspend fun save(
@@ -364,7 +447,7 @@ class ActivityRecorderImpl(
         recording: Current,
         withTrack: Boolean,
     ) {
-        liveState.value = recording.engine.snapshot(recording.plan)
+        liveState.value = recording.engine.snapshot(recording.plan)?.copy(autoPaused = recording.autoPaused)
         if (withTrack) {
             trackState.value = track.points()
             trackPublishedAtMs = recording.engine
@@ -375,7 +458,11 @@ class ActivityRecorderImpl(
     }
 
     private fun applyMode() {
-        val state = current?.engine?.snapshot()?.state
+        val recording = current
+        val state = recording?.engine?.snapshot()?.state
+        val settings = settingsState.value
+        // Stopped by itself, the position source stays on: it is what starts the timer again.
+        val stopped = state == RecorderState.PAUSED && !recording.autoPaused
         val mode =
             when {
                 state == null -> {
@@ -388,7 +475,7 @@ class ActivityRecorderImpl(
                     }
                 }
 
-                state == RecorderState.PAUSED -> {
+                stopped -> {
                     TrackingMode.IDLE
                 }
 
@@ -396,15 +483,17 @@ class ActivityRecorderImpl(
                     TrackingMode.REALTIME
                 }
 
+                settings.cueIntervalM > 0 -> {
+                    TrackingMode.UNBATCHED
+                }
+
                 else -> {
                     TrackingMode.BATCHED
                 }
             }
         if (mode != TrackingMode.WARMUP) standbyState.value = null
-        val settings = settingsState.value
-        screenState.value = settings.keepScreenOn && visible && state == RecorderState.RECORDING
-        val recording = mode == TrackingMode.BATCHED || mode == TrackingMode.REALTIME
-        platform.setTracking(mode, keepCpuAwake = recording && settings.keepCpuAwake)
+        screenState.value = settings.keepScreenOn && visible && state != null && !stopped
+        platform.setTracking(mode, keepCpuAwake = mode in RECORDING_MODES && settings.keepCpuAwake)
     }
 
     override suspend fun uploadPending() {
@@ -484,18 +573,38 @@ class ActivityRecorderImpl(
         const val TRACK_INTERVAL_MS = 3_000L
         const val MS_PER_SECOND = 1000L
         const val ID_RADIX = 36
-        val SETTING_KEYS = listOf(KEEP_AWAKE, KEEP_SCREEN_ON)
+        const val AUTO_PAUSE = "recording.auto_pause"
+        const val CUE_INTERVAL = "recording.cue_interval_m"
+        const val CUE_VOICE = "recording.cue_voice"
+        const val FIELDS = "recording.fields"
+        val SETTING_KEYS = listOf(KEEP_AWAKE, KEEP_SCREEN_ON, AUTO_PAUSE, CUE_INTERVAL, CUE_VOICE, FIELDS)
+        val RECORDING_MODES = setOf(TrackingMode.BATCHED, TrackingMode.UNBATCHED, TrackingMode.REALTIME)
+
+        /** A cue about a fix older than this (from a batch) would no longer be true. */
+        const val CUE_FRESH_MS = 20_000L
 
         fun settingsFrom(stored: Map<String, String?>) =
             RecordingSettings(
                 keepCpuAwake = stored[KEEP_AWAKE] == "true",
                 keepScreenOn = stored[KEEP_SCREEN_ON] == "true",
+                autoPause = stored[AUTO_PAUSE] == "true",
+                cueIntervalM = stored[CUE_INTERVAL]?.toIntOrNull() ?: 0,
+                cueVoice = stored[CUE_VOICE] == "true",
+                fields =
+                    stored[FIELDS]
+                        ?.split(',')
+                        ?.mapNotNull { name -> DataField.entries.firstOrNull { it.name == name } }
+                        ?: DataField.DEFAULT,
             )
 
         fun settingsTo(settings: RecordingSettings): Map<String, String> =
             mapOf(
                 KEEP_AWAKE to settings.keepCpuAwake.toString(),
                 KEEP_SCREEN_ON to settings.keepScreenOn.toString(),
+                AUTO_PAUSE to settings.autoPause.toString(),
+                CUE_INTERVAL to settings.cueIntervalM.toString(),
+                CUE_VOICE to settings.cueVoice.toString(),
+                FIELDS to settings.fields.joinToString(",") { it.name },
             )
     }
 }

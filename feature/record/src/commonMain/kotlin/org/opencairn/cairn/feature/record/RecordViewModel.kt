@@ -10,10 +10,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.opencairn.cairn.core.domain.model.ActivityType
+import org.opencairn.cairn.core.domain.model.DataField
 import org.opencairn.cairn.core.domain.model.GeoPoint
 import org.opencairn.cairn.core.domain.model.LiveRecording
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.PendingRecording
+import org.opencairn.cairn.core.domain.model.RecordingSettings
 import org.opencairn.cairn.core.domain.repository.ActivityRecorder
 import org.opencairn.cairn.core.domain.repository.RecorderHint
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
@@ -81,6 +83,7 @@ data class RecordUiState(
     val abilities: RecordAbilities = RecordAbilities(),
     val busy: Boolean = false,
     val notice: RecordNotice? = null,
+    val settings: RecordingSettings = RecordingSettings(),
 )
 
 /** One-off messages the screen words itself. */
@@ -102,8 +105,14 @@ class RecordViewModel(
     private val local = MutableStateFlow(Local())
 
     val state: StateFlow<RecordUiState> =
-        combine(recorder.live, recorder.pending, recorder.uploaded, local) { live, pending, uploaded, own ->
-            RecordUiState(live, pending, uploaded, own.setup, own.abilities, own.busy, own.notice)
+        combine(recorder.live, recorder.pending, recorder.uploaded, recorder.settings, local) {
+            live,
+            pending,
+            uploaded,
+            settings,
+            own,
+            ->
+            RecordUiState(live, pending, uploaded, own.setup, own.abilities, own.busy, own.notice, settings)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_AFTER_MS), RecordUiState())
 
     /** Changes every few seconds while recording, so it is kept out of [state]. */
@@ -165,6 +174,8 @@ class RecordViewModel(
             val legs = if (setup.multisport) setup.legs else listOf(setup.sport)
             recorder.start(legs.first(), legs.drop(1)).fold({ null }, { RecordNotice.START_FAILED })
         }
+
+    fun setFields(fields: List<DataField>) = act { recorder.updateSettings { it.copy(fields = fields) } }
 
     fun pause() = act { recorder.pause() }
 

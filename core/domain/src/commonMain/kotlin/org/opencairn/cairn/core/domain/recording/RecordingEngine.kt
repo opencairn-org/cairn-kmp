@@ -1,6 +1,7 @@
 package org.opencairn.cairn.core.domain.recording
 
 import org.opencairn.cairn.core.domain.model.ActivityType
+import org.opencairn.cairn.core.domain.model.LiveLap
 import org.opencairn.cairn.core.domain.model.LiveRecording
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.RecordedPoint
@@ -22,6 +23,7 @@ class RecordingEngine {
     private var distanceM = 0.0
     private var legStartDistanceM = 0.0
     private var lapStartDistanceM = 0.0
+    private val laps = ArrayList<LiveLap>()
     private var ascentM = 0.0
     private var altitudeRefM: Double? = null
 
@@ -54,10 +56,13 @@ class RecordingEngine {
             }
 
             RecordingEventKind.LAP -> {
+                val from = log.last { it.kind != RecordingEventKind.PAUSE && it.kind != RecordingEventKind.RESUME }
+                laps += LiveLap(timerBetween(openTimerChanges(log), from.timeMs, at), distanceM - lapStartDistanceM)
                 lapStartDistanceM = distanceM
             }
 
             RecordingEventKind.LEG -> {
+                laps.clear()
                 legStartDistanceM = distanceM
                 lapStartDistanceM = distanceM
             }
@@ -196,6 +201,7 @@ class RecordingEngine {
             speedMps = newest?.speedMps?.takeIf { runningSince != null },
             lastFix = newest,
             plan = plan,
+            laps = laps.toList(),
         )
     }
 

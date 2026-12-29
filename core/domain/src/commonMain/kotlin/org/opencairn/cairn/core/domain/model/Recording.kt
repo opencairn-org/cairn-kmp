@@ -74,6 +74,55 @@ data class RecordingSettings(
     val keepCpuAwake: Boolean = false,
     /** The display stays on while the record screen shows a running recording. */
     val keepScreenOn: Boolean = false,
+    /** The timer stops by itself while the user stands still, and goes on when they move. */
+    val autoPause: Boolean = false,
+    /** A cue every so many metres ([CUE_KILOMETRE_M], [CUE_MILE_M]); 0 for none. */
+    val cueIntervalM: Int = 0,
+    /** The cue is spoken; otherwise the phone only vibrates. */
+    val cueVoice: Boolean = false,
+    /** What the record screen shows below the timer, in this order. */
+    val fields: List<DataField> = DataField.DEFAULT,
+)
+
+const val CUE_KILOMETRE_M = 1000
+const val CUE_MILE_M = 1609
+
+/** A value the record screen can show while recording. */
+enum class DataField {
+    DISTANCE,
+
+    /** Pace for sports on foot, else speed. */
+    SPEED,
+    AVERAGE_SPEED,
+    LAP_TIME,
+    LAP_DISTANCE,
+    LAP_SPEED,
+
+    /** The time since the start; from the second sport of a multisport recording on, of this sport. */
+    ELAPSED,
+    ASCENT,
+    ALTITUDE,
+    ;
+
+    companion object {
+        val DEFAULT = listOf(DISTANCE, SPEED, LAP_TIME, LAP_DISTANCE, ELAPSED, ASCENT)
+    }
+}
+
+/** A lap that is over, as the record screen lists it. */
+data class LiveLap(
+    val timerMs: Long,
+    val distanceM: Double,
+)
+
+/** Said or signalled when a full [RecordingSettings.cueIntervalM] is covered. */
+data class RecordingCue(
+    /** How many intervals are covered, and how long one is. */
+    val count: Int,
+    val intervalM: Int,
+    /** The timer when the interval was completed, and how long the interval took (null when unknown). */
+    val timerMs: Long,
+    val splitMs: Long?,
 )
 
 /** A timer that the screen can advance by itself: [at] needs no new value from the recorder. */
@@ -106,6 +155,10 @@ data class LiveRecording(
     val lastFix: LocationFix?,
     /** The sports planned after the current leg (a preset such as triathlon), next first. */
     val plan: List<ActivityType> = emptyList(),
+    /** The laps of the current sport that are over, first lap first. */
+    val laps: List<LiveLap> = emptyList(),
+    /** Paused because the user stands still: it goes on by itself when they move. */
+    val autoPaused: Boolean = false,
 )
 
 /** A finished recording that core has not confirmed yet. */

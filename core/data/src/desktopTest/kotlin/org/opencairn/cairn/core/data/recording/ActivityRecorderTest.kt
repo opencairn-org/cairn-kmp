@@ -13,8 +13,12 @@ import kotlinx.coroutines.test.runTest
 import org.opencairn.cairn.core.data.FakeCore
 import org.opencairn.cairn.core.data.Reply
 import org.opencairn.cairn.core.domain.model.ActivityType
+import org.opencairn.cairn.core.domain.model.CUE_KILOMETRE_M
+import org.opencairn.cairn.core.domain.model.CUE_MILE_M
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.RecorderState
+import org.opencairn.cairn.core.domain.model.RecordingCue
+import org.opencairn.cairn.core.domain.model.RecordingSettings
 import org.opencairn.cairn.core.domain.model.UploadFailure
 import org.opencairn.cairn.core.domain.repository.RecorderPlatform
 import org.opencairn.cairn.core.domain.repository.RecorderReadiness
@@ -47,6 +51,15 @@ private class FakeDevice : RecorderPlatform {
         keepCpuAwake: Boolean,
     ) {
         if (modes.lastOrNull() != mode to keepCpuAwake) modes += mode to keepCpuAwake
+    }
+
+    val cues = ArrayList<Pair<RecordingCue, Boolean>>()
+
+    override fun announce(
+        cue: RecordingCue,
+        voice: Boolean,
+    ) {
+        cues += cue to voice
     }
 
     override fun utcOffsetSeconds(atMs: Long) = 3600
@@ -400,4 +413,80 @@ class ActivityRecorderTest {
             assertFalse(versionAtLeast("dev", "0.8.0"))
             assertFalse(versionAtLeast(null, "0.8.0"))
         }
+
+    /** One fix a second for [seconds], [metresPerSecond] north each time. */
+    private suspend fun walk(
+        seconds: Int,
+        metresPerSecond: Double,
+        fromMetres: Double = 0.0,
+    ): Double {
+        var metres = fromMetres
+        repeat(seconds) {
+            clock.ms += 1000
+            metres += metresPerSecond
+            val fix =
+                LocationFix(
+                    clock.ms,
+                    48.0 + metres / METRES_PER_DEGREE,
+                    11.0,
+                    speedMps = metresPerSecond,
+                    accuracyM = 4.0,
+                )
+            device.onFixes?.invoke(listOf(fix))
+        }
+        return metres
+    }
+
+    @Test
+    fun stopsTheTimerWhileStandingStill() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.updateSettings { it.copy(autoPause = true) }
+            recorder.setVisible(false)
+            recorder.start(ActivityType.RUN).getOrThrow()
+            val reached = walk(20, 3.0)
+            walk(30, 0.0, reached)
+            val standing = assertNotNull(recorder.live.value)
+            assertEquals(RecorderState.PAUSED, standing.state)
+            assertTrue(standing.autoPaused)
+            // The position source stays on: it is what notices the user moving again.
+            assertEquals(TrackingMode.BATCHED, device.modes.last().first)
+            // 20 s moving, then the few seconds it takes to be sure.
+            assertEquals(26_000, standing.timer.at(clock.ms))
+            walk(10, 3.0, reached)
+            val moving = assertNotNull(recorder.live.value)
+            assertEquals(RecorderState.RECORDING, moving.state)
+            assertEquals(false, moving.autoPaused)
+            // Stopped by hand it stays stopped, and the position source goes off.
+            walk(10, 0.0, reached + 30)
+            recorder.pause()
+            assertEquals(TrackingMode.IDLE, device.modes.last().first)
+            walk(5, 3.0, reached + 30)
+            assertEquals(RecorderState.PAUSED, recorder.live.value?.state)
+        }
+
+    @Test
+    fun announcesEveryFullKilometreOnce() =
+        runTest {
+            val core = FakeCore().signIn()
+            val recorder = recorder(core)
+            recorder.updateSettings { it.copy(cueIntervalM = CUE_KILOMETRE_M, cueVoice = true) }
+            recorder.start(ActivityType.RIDE).getOrThrow()
+            // With cues the fixes may not wait in a batch.
+            assertEquals(TrackingMode.UNBATCHED, device.modes.last().first)
+            walk(250, 10.0)
+            assertEquals(listOf(1, 2), device.cues.map { it.first.count })
+            val second = device.cues.last().first
+            assertEquals(100_000, second.splitMs)
+            assertEquals(
+                device.cues
+                    .first()
+                    .first.timerMs + 100_000,
+                second.timerMs,
+            )
+            assertTrue(device.cues.all { it.second })
+        }
 }
+
+private const val METRES_PER_DEGREE = 111_195.0

@@ -9,6 +9,7 @@ import org.opencairn.cairn.core.domain.model.GeoPoint
 import org.opencairn.cairn.core.domain.model.LiveRecording
 import org.opencairn.cairn.core.domain.model.LocationFix
 import org.opencairn.cairn.core.domain.model.PendingRecording
+import org.opencairn.cairn.core.domain.model.RecordingCue
 import org.opencairn.cairn.core.domain.model.RecordingSettings
 
 /**
@@ -141,6 +142,9 @@ enum class TrackingMode {
     /** Recording with the display off or the app in the background: fixes may arrive in batches. */
     BATCHED,
 
+    /** As [BATCHED], but every fix at once: something speaks about them or reacts to them. */
+    UNBATCHED,
+
     /** Recording with the screen showing it: every fix at once. */
     REALTIME,
 }
@@ -172,6 +176,12 @@ interface RecorderPlatform {
         mode: TrackingMode,
         keepCpuAwake: Boolean,
     )
+
+    /** Tells the user about [cue]: spoken when [voice], else by a vibration. */
+    fun announce(
+        cue: RecordingCue,
+        voice: Boolean,
+    ) = Unit
 
     /** The device's offset from UTC at [atMs], in seconds. */
     fun utcOffsetSeconds(atMs: Long): Int
